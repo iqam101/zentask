@@ -1,0 +1,443 @@
+// Invoices, part payments, balance invoices and contract billing periods.
+import type { Env, SessionUser } from './env';
+import { HttpError, now, today, uid } from './env';
+import { getRow, insertRow, updateRow } from './crud';
+
+export interface LineItem {
+  id: string;
+  name: string;
+  description?: string;
+  quantity: number;
+  unit_price: number;
+  payment_id?: string | null;
+  amount_paid?: number;
+  [k: string]: unknown;
+}
+
+export interface Invoice {
+  id: string;
+  doc_type: string;
+  invoice_number: string | null;
+  client_id: string | null;
+  title: string;
+  invoice_date: string;
+  due_date: string | null;
+  client_snapshot: Record<string, unknown>;
+  line_items: LineItem[];
+  subtotal: number;
+  discount: number;
+  tax_percent: number;
+  total: number;
+  amount_paid: number;
+  currency: string;
+  status: string;
+  notes: string | null;
+  payment_details: string | null;
+  stripe_link_url: string | null;
+  parent_invoice_id: string | null;
+  balance_invoice_id: string | null;
+  [k: string]: unknown;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const lineTotal = (li: LineItem) => round2((Number(li.quantity) || 0) * (Number(li.unit_price) || 0));
+
+export function computeTotals(items: LineItem[], discount = 0, taxPercent = 0) {
+  const subtotal = round2(items.reduce((s, li) => s + lineTotal(li), 0));
+  const afterDiscount = Math.max(0, subtotal - (Number(discount) || 0));
+  const total = round2(afterDiscount * (1 + (Number(taxPercent) || 0) / 100));
+  return { subtotal, total };
+}
+
+/** Spread `paid` across the line items in order. Each item's share of the total is its
+ *  line amount scaled by total/subtotal, so discounts and tax are spread proportionally. */
+export function allocate(items: LineItem[], subtotal: number, total: number, paid: number): LineItem[] {
+  const factor = subtotal > 0 ? total / subtotal : 1;
+  let left = round2(paid);
+  return items.map((li) => {
+    const due = round2(lineTotal(li) * factor);
+    const take = round2(Math.min(due, Math.max(0, left)));
+    left = round2(left - take);
+    return { ...li, amount_paid: take };
+  });
+}
+
+async function settings<T>(env: Env, key: string): Promise<T> {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>();
+  return (row ? JSON.parse(row.value) : {}) as T;
+}
+
+/** Reserve the next invoice/quotation number, e.g. ZT-INV-2026-0007. */
+export async function nextNumber(env: Env, docType: 'invoice' | 'quotation') {
+  const cfg = await settings<{ prefix?: string; quote_prefix?: string; next_number?: number; next_quote_number?: number }>(env, 'invoice');
+  const isQuote = docType === 'quotation';
+  const key = isQuote ? 'next_quote_number' : 'next_number';
+  const n = Number(cfg[key]) || 1;
+  const prefix = (isQuote ? cfg.quote_prefix : cfg.prefix) || (isQuote ? 'QUO' : 'INV');
+  const next = { ...cfg, [key]: n + 1 };
+  await env.DB.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES ('invoice', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  )
+    .bind(JSON.stringify(next), now())
+    .run();
+  return `${prefix}-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
+}
+
+export async function createInvoice(env: Env, user: SessionUser, body: Partial<Invoice>) {
+  const docType = body.doc_type === 'quotation' ? 'quotation' : 'invoice';
+  const items = (body.line_items ?? []).map((li) => ({ ...li, id: li.id || uid('li_') }));
+  const { subtotal, total } = computeTotals(items, body.discount, body.tax_percent);
+  const inv = await insertRow(env, 'invoices', {
+    ...body,
+    doc_type: docType,
+    invoice_number: body.invoice_number || (await nextNumber(env, docType)),
+    line_items: items,
+    subtotal,
+    total,
+    amount_paid: 0,
+    status: body.status || 'draft',
+    created_by: user.name,
+  });
+  await linkPayments(env, inv as Invoice);
+  return inv;
+}
+
+export async function saveInvoice(env: Env, id: string, body: Partial<Invoice>) {
+  const current = await getRow<Invoice>(env, 'invoices', id);
+  if (!current) throw new HttpError(404, 'Invoice not found');
+  const merged = { ...current, ...body } as Invoice;
+  const items = (merged.line_items ?? []).map((li) => ({ ...li, id: li.id || uid('li_') }));
+  const { subtotal, total } = computeTotals(items, merged.discount, merged.tax_percent);
+  if (total + 0.009 < current.amount_paid) throw new HttpError(400, 'The total cannot be lower than the amount already paid');
+  const allocated = allocate(items, subtotal, total, current.amount_paid);
+  const inv = (await updateRow(env, 'invoices', id, { ...body, line_items: allocated, subtotal, total })) as Invoice;
+  if (inv.amount_paid > 0 && !['carried_forward', 'void'].includes(inv.status)) {
+    const status = inv.amount_paid + 0.009 >= inv.total ? 'paid' : 'partial';
+    if (status !== inv.status) await updateRow(env, 'invoices', id, { status });
+  }
+  await linkPayments(env, inv);
+  await syncPaymentRows(env, paymentIdsOf(current).concat(paymentIdsOf(inv)));
+  return getRow(env, 'invoices', id);
+}
+
+const paymentIdsOf = (inv: Invoice | null) =>
+  (inv?.line_items ?? []).map((li) => li.payment_id).filter((x): x is string => !!x);
+
+/** Point contract billing periods at the invoice that bills them. */
+async function linkPayments(env: Env, inv: Invoice) {
+  if (inv.doc_type !== 'invoice') return;
+  const ids = paymentIdsOf(inv);
+  for (const pid of ids) {
+    await env.DB.prepare('UPDATE payments SET invoice_id = ?, updated_at = ? WHERE id = ?').bind(inv.id, now(), pid).run();
+  }
+}
+
+/** Recompute paid amount/status of contract billing periods from every live invoice that bills them. */
+export async function syncPaymentRows(env: Env, paymentIds: string[]) {
+  const unique = [...new Set(paymentIds)];
+  if (!unique.length) return;
+  const res = await env.DB.prepare(
+    `SELECT id, line_items, subtotal, total, invoice_date FROM invoices
+     WHERE doc_type = 'invoice' AND status != 'void' AND line_items LIKE ?`,
+  )
+    .bind('%payment_id%')
+    .all<{ id: string; line_items: string; subtotal: number; total: number; invoice_date: string }>();
+  const lastPaid = await env.DB.prepare(
+    `SELECT invoice_id, MAX(paid_date) AS d FROM invoice_payments GROUP BY invoice_id`,
+  ).all<{ invoice_id: string; d: string }>();
+  const paidDate = new Map(lastPaid.results.map((r) => [r.invoice_id, r.d]));
+
+  for (const pid of unique) {
+    const pay = await env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(pid).first<{ amount: number; manual_paid: number; paid_date: string | null; due_date: string; status: string; is_free: number }>();
+    if (!pay || pay.is_free) continue;
+    let rawPaid = Number(pay.manual_paid) || 0;
+    let full = false;
+    let date: string | null = rawPaid > 0 ? pay.paid_date : null;
+    for (const inv of res.results) {
+      const items: LineItem[] = JSON.parse(inv.line_items || '[]');
+      const factor = inv.subtotal > 0 ? inv.total / inv.subtotal : 1;
+      for (const li of items) {
+        if (li.payment_id !== pid) continue;
+        const paid = Number(li.amount_paid) || 0;
+        if (paid <= 0) continue;
+        const due = round2(lineTotal(li) * factor);
+        rawPaid += factor > 0 ? paid / factor : paid;
+        if (paid + 0.009 >= due) full = true;
+        const d = paidDate.get(inv.id);
+        if (d && (!date || d > date)) date = d;
+      }
+    }
+    rawPaid = round2(Math.min(rawPaid, pay.amount));
+    const status = full || rawPaid + 0.009 >= pay.amount ? 'paid' : rawPaid > 0 ? 'partial' : pay.due_date < today() ? 'overdue' : 'pending';
+    await env.DB.prepare('UPDATE payments SET amount_paid = ?, status = ?, paid_date = ?, updated_at = ? WHERE id = ?')
+      .bind(full ? pay.amount : rawPaid, status, status === 'paid' || status === 'partial' ? date : null, now(), pid)
+      .run();
+  }
+}
+
+export interface RecordPaymentInput {
+  amount: number;
+  paid_date?: string;
+  method?: string;
+  reference?: string;
+  note?: string;
+  add_to_ledger?: boolean;
+  create_balance_invoice?: boolean;
+}
+
+/** Record money received against an invoice. When it doesn't cover the balance, the unpaid part
+ *  can be moved to a new balance invoice (the original is closed as "carried forward"). */
+export async function recordPayment(env: Env, user: SessionUser, invoiceId: string, input: RecordPaymentInput) {
+  const inv = await getRow<Invoice>(env, 'invoices', invoiceId);
+  if (!inv) throw new HttpError(404, 'Invoice not found');
+  if (inv.doc_type !== 'invoice') throw new HttpError(400, 'Quotations cannot take payments');
+  if (inv.status === 'void') throw new HttpError(400, 'This invoice is void');
+  if (inv.status === 'carried_forward') throw new HttpError(400, 'The balance of this invoice was moved to another invoice. Record the payment there.');
+  const outstanding = round2(inv.total - inv.amount_paid);
+  const amount = round2(Number(input.amount));
+  if (!(amount > 0)) throw new HttpError(400, 'Enter the amount received');
+  if (amount > outstanding + 0.009) throw new HttpError(400, `Amount is more than the balance due (${outstanding})`);
+  const paidDate = input.paid_date || today();
+  const client = inv.client_id ? await getRow<{ client_name: string; business_name: string | null }>(env, 'clients', inv.client_id) : null;
+  const clientLabel = client?.business_name || client?.client_name || (inv.client_snapshot?.client_name as string) || 'Client';
+
+  const ipId = uid('ip_');
+  let ledgerId: string | null = null;
+  if (input.add_to_ledger !== false) {
+    const led = await insertRow(env, 'company_ledger', {
+      entry_date: paidDate,
+      description: `Payment received — ${clientLabel} — ${inv.invoice_number ?? 'invoice'}`,
+      income: amount,
+      expense: 0,
+      category: 'client_payment',
+      client_id: inv.client_id,
+      invoice_payment_id: ipId,
+      notes: [input.method?.replace('_', ' '), input.reference].filter(Boolean).join(' · ') || null,
+    });
+    ledgerId = (led as { id: string }).id;
+  }
+  await insertRow(env, 'invoice_payments', {
+    id: ipId,
+    invoice_id: inv.id,
+    client_id: inv.client_id,
+    amount,
+    paid_date: paidDate,
+    method: input.method || 'bank_transfer',
+    reference: input.reference,
+    note: input.note,
+    ledger_entry_id: ledgerId,
+    created_by: user.name,
+  });
+
+  const paidTotal = round2(inv.amount_paid + amount);
+  const items = allocate(inv.line_items, inv.subtotal, inv.total, paidTotal);
+  const fullyPaid = paidTotal + 0.009 >= inv.total;
+  await updateRow(env, 'invoices', inv.id, {
+    amount_paid: paidTotal,
+    line_items: items,
+    status: fullyPaid ? 'paid' : 'partial',
+  });
+
+  let balanceInvoice: Invoice | null = null;
+  if (!fullyPaid && input.create_balance_invoice !== false) {
+    balanceInvoice = await createBalanceInvoice(env, user, inv.id, paidDate);
+  }
+  await syncPaymentRows(env, paymentIdsOf(inv));
+  return { invoice: await getRow(env, 'invoices', inv.id), balance_invoice: balanceInvoice };
+}
+
+const fmt = (n: number, cur = 'LKR') => `${cur} ${Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+const fmtDate = (d: string) =>
+  new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+/** Create a draft invoice for whatever is still unpaid on `invoiceId` and close the original. */
+export async function createBalanceInvoice(env: Env, user: SessionUser, invoiceId: string, paidDate = today()) {
+  const inv = await getRow<Invoice>(env, 'invoices', invoiceId);
+  if (!inv) throw new HttpError(404, 'Invoice not found');
+  if (inv.balance_invoice_id) throw new HttpError(400, 'A balance invoice already exists for this invoice');
+  const outstanding = round2(inv.total - inv.amount_paid);
+  if (outstanding <= 0.009) throw new HttpError(400, 'Nothing left to carry forward');
+
+  const factor = inv.subtotal > 0 ? inv.total / inv.subtotal : 1;
+  const items: LineItem[] = [];
+  for (const li of inv.line_items) {
+    const due = round2(lineTotal(li) * factor);
+    const paid = Number(li.amount_paid) || 0;
+    const left = round2(due - paid);
+    if (left <= 0.009) continue;
+    const base = li.description || li.name;
+    items.push({
+      id: uid('li_'),
+      name: li.name,
+      description: paid > 0 ? `${base} — balance (paid ${fmt(paid, inv.currency)} of ${fmt(due, inv.currency)})` : base,
+      quantity: 1,
+      unit_price: left,
+      payment_id: li.payment_id ?? null,
+    });
+  }
+  const cfg = await settings<{ default_due_days?: number }>(env, 'invoice');
+  const due = new Date(Date.now() + (Number(cfg.default_due_days) || 7) * 86400_000).toISOString().slice(0, 10);
+  const payments = await env.DB.prepare('SELECT amount, paid_date, method FROM invoice_payments WHERE invoice_id = ? ORDER BY paid_date')
+    .bind(inv.id)
+    .all<{ amount: number; paid_date: string; method: string }>();
+  const received = payments.results.map((p) => `${fmt(p.amount, inv.currency)} on ${fmtDate(p.paid_date)}`).join(', ');
+  const note = `Balance carried forward from invoice ${inv.invoice_number} dated ${fmtDate(inv.invoice_date)} (total ${fmt(inv.total, inv.currency)}; received ${received || fmt(inv.amount_paid, inv.currency)}). Balance due: ${fmt(outstanding, inv.currency)}.`;
+
+  const balance = (await createInvoice(env, user, {
+    doc_type: 'invoice',
+    client_id: inv.client_id,
+    title: `Balance Invoice — ${inv.title}`.slice(0, 120),
+    invoice_date: paidDate,
+    due_date: due,
+    client_snapshot: inv.client_snapshot,
+    line_items: items,
+    discount: 0,
+    tax_percent: 0,
+    currency: inv.currency,
+    status: 'draft',
+    notes: [note, inv.notes].filter(Boolean).join('\n\n'),
+    payment_details: inv.payment_details,
+    contact_details: inv.contact_details as string,
+    thank_you_note: inv.thank_you_note as string,
+    stripe_link_url: inv.stripe_link_url,
+    show_director_signature: inv.show_director_signature as number,
+    parent_invoice_id: inv.id,
+  })) as Invoice;
+
+  await updateRow(env, 'invoices', inv.id, { status: 'carried_forward', balance_invoice_id: balance.id });
+  return balance;
+}
+
+/** Undo a recorded payment (only while its invoice's balance hasn't been carried forward). */
+export async function deleteInvoicePayment(env: Env, paymentId: string) {
+  const ip = await env.DB.prepare('SELECT * FROM invoice_payments WHERE id = ?').bind(paymentId).first<{ invoice_id: string; ledger_entry_id: string | null }>();
+  if (!ip) throw new HttpError(404, 'Payment not found');
+  const inv = await getRow<Invoice>(env, 'invoices', ip.invoice_id);
+  if (inv?.balance_invoice_id) throw new HttpError(400, 'Delete the balance invoice first, then remove this payment.');
+  await env.DB.prepare('DELETE FROM invoice_payments WHERE id = ?').bind(paymentId).run();
+  if (ip.ledger_entry_id) await env.DB.prepare('DELETE FROM company_ledger WHERE id = ?').bind(ip.ledger_entry_id).run();
+  if (inv) await refreshInvoicePaid(env, inv);
+}
+
+async function refreshInvoicePaid(env: Env, inv: Invoice) {
+  const sum = await env.DB.prepare('SELECT COALESCE(SUM(amount),0) AS s FROM invoice_payments WHERE invoice_id = ?').bind(inv.id).first<{ s: number }>();
+  const paid = round2(sum?.s ?? 0);
+  const items = allocate(inv.line_items, inv.subtotal, inv.total, paid);
+  const status = inv.status === 'void' ? 'void' : paid <= 0 ? (inv.sent_at ? 'sent' : 'draft') : paid + 0.009 >= inv.total ? 'paid' : 'partial';
+  await updateRow(env, 'invoices', inv.id, { amount_paid: paid, line_items: items, status });
+  await syncPaymentRows(env, paymentIdsOf(inv));
+}
+
+/** Delete an invoice. Deleting a balance invoice re-opens the invoice it continued. */
+export async function deleteInvoice(env: Env, id: string) {
+  const inv = await getRow<Invoice>(env, 'invoices', id);
+  if (!inv) return;
+  if (inv.balance_invoice_id) throw new HttpError(400, 'This invoice has a balance invoice. Delete that one first.');
+  const pays = await env.DB.prepare('SELECT id, ledger_entry_id FROM invoice_payments WHERE invoice_id = ?').bind(id).all<{ id: string; ledger_entry_id: string | null }>();
+  if (pays.results.length) throw new HttpError(400, 'Remove the recorded payments on this invoice first (or mark it void).');
+  await env.DB.prepare('DELETE FROM invoices WHERE id = ?').bind(id).run();
+  await env.DB.prepare('UPDATE payments SET invoice_id = NULL WHERE invoice_id = ?').bind(id).run();
+  if (inv.parent_invoice_id) {
+    const parent = await getRow<Invoice>(env, 'invoices', inv.parent_invoice_id);
+    if (parent) {
+      await updateRow(env, 'invoices', parent.id, { balance_invoice_id: null, status: parent.amount_paid > 0 ? 'partial' : 'sent' });
+      await linkPayments(env, parent);
+    }
+  }
+  await syncPaymentRows(env, paymentIdsOf(inv));
+}
+
+// ───────────── Contract billing periods ─────────────
+
+const STEP: Record<string, number> = { monthly: 1, quarterly: 3, yearly: 12 };
+
+function addMonths(ymd: string, months: number) {
+  const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d, last));
+  return target.toISOString().slice(0, 10);
+}
+
+/** Create the missing billing periods for active recurring contracts up to and including `throughMonth` (YYYY-MM). */
+export async function generateDues(env: Env, throughMonth: string) {
+  const contracts = await env.DB.prepare(
+    `SELECT * FROM contracts WHERE is_active = 1 AND COALESCE(payment_amount,0) > 0 AND billing_frequency != 'one_time'`,
+  ).all<{ id: string; contract_date: string; billing_start_date: string | null; billing_day: number | null; billing_frequency: string; payment_amount: number; expiry_date: string | null; is_ongoing: number }>();
+  const endOfThrough = addMonths(`${throughMonth}-01`, 1);
+  const currentMonth = today().slice(0, 7) + '-01';
+  let created = 0;
+  for (const c of contracts.results) {
+    const step = STEP[c.billing_frequency] ?? 1;
+    // Continue from the latest billing period, keeping its due day and month offset.
+    const latest = await env.DB.prepare(
+      'SELECT due_date, COALESCE(payment_month, due_date) AS m FROM payments WHERE contract_id = ? ORDER BY m DESC, due_date DESC LIMIT 1',
+    )
+      .bind(c.id)
+      .first<{ due_date: string; m: string }>();
+    const start = (c.billing_start_date || c.contract_date).slice(0, 10);
+    let due: string;
+    let month: string;
+    if (latest) {
+      due = addMonths(latest.due_date.slice(0, 10), step);
+      month = addMonths(`${latest.m.slice(0, 7)}-01`, step);
+    } else {
+      due = start >= currentMonth ? start : `${currentMonth.slice(0, 8)}${start.slice(8, 10)}`;
+      month = `${due.slice(0, 7)}-01`;
+    }
+    if (c.billing_day) due = `${due.slice(0, 8)}${String(Math.min(c.billing_day, 28)).padStart(2, '0')}`;
+    let guard = 0;
+    while (month < endOfThrough && guard++ < 36) {
+      if (!c.is_ongoing && c.expiry_date && month > c.expiry_date) break;
+      const exists = await env.DB.prepare('SELECT 1 FROM payments WHERE contract_id = ? AND substr(COALESCE(payment_month, due_date),1,7) = ?')
+        .bind(c.id, month.slice(0, 7))
+        .first();
+      if (!exists) {
+        await insertRow(env, 'payments', {
+          contract_id: c.id,
+          amount: c.payment_amount,
+          due_date: due,
+          payment_month: month,
+          status: due < today() ? 'overdue' : 'pending',
+        });
+        created++;
+      }
+      due = addMonths(due, step);
+      month = addMonths(month, step);
+    }
+  }
+  // Roll pending → overdue
+  await env.DB.prepare(`UPDATE payments SET status = 'overdue' WHERE status = 'pending' AND due_date < ?`).bind(today()).run();
+  return created;
+}
+
+/** Mark a billing period paid without an invoice (e.g. cash received). */
+export async function markPeriodPaid(env: Env, id: string, input: { paid_date?: string; add_to_ledger?: boolean; amount?: number }) {
+  const p = await env.DB.prepare(
+    `SELECT p.*, c.contract_type, c.client_id, cl.client_name, cl.business_name FROM payments p
+     JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id WHERE p.id = ?`,
+  )
+    .bind(id)
+    .first<{ amount: number; amount_paid: number; payment_month: string | null; due_date: string; contract_type: string; client_id: string; client_name: string; business_name: string | null }>();
+  if (!p) throw new HttpError(404, 'Billing period not found');
+  const paidDate = input.paid_date || today();
+  const amount = round2(Number(input.amount ?? p.amount - (p.amount_paid || 0)));
+  if (!(amount > 0)) throw new HttpError(400, 'Enter the amount received');
+  const totalPaid = round2((p.amount_paid || 0) + amount);
+  const status = totalPaid + 0.009 >= p.amount ? 'paid' : 'partial';
+  await env.DB.prepare('UPDATE payments SET status = ?, amount_paid = ?, manual_paid = manual_paid + ?, paid_date = ?, updated_at = ? WHERE id = ?')
+    .bind(status, Math.min(totalPaid, p.amount), amount, paidDate, now(), id)
+    .run();
+  if (input.add_to_ledger !== false && amount > 0) {
+    const month = (p.payment_month || p.due_date).slice(0, 7);
+    await insertRow(env, 'company_ledger', {
+      entry_date: paidDate,
+      description: `Payment received — ${p.business_name || p.client_name} — ${p.contract_type} (${month})`,
+      income: amount,
+      category: 'client_payment',
+      client_id: p.client_id,
+    });
+  }
+  return { status };
+}

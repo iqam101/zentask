@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-[#f7f5f9] text-ink antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  input, select, textarea, button { font: inherit; }
+  /* iOS zooms inputs under 16px; keep 16px on phones */
+  @media (max-width: 640px) {
+    input, select, textarea { font-size: 16px !important; }
+  }
+}
+
+@layer components {
+  .card { @apply bg-white rounded-xl border border-[#ece6f0] shadow-card; }
+  .input {
+    @apply w-full rounded-lg border border-[#ddd4e3] bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-faint
+      focus:outline-none focus:ring-2 focus:ring-brand-300 focus:border-brand-500 disabled:bg-gray-50;
+  }
+  .label { @apply block text-xs font-medium text-ink-soft mb-1; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .scroll-x { @apply overflow-x-auto; scrollbar-width: thin; }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+/* Printable document page (invoice / quotation). Fixed A4 width so the PDF matches the preview. */
+.doc-page {
+  width: 794px;
+  min-height: 1123px;
+  background: #fff;
+  color: #1d1624;
+  font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+}
+.doc-page table { width: 100%; border-collapse: collapse; }
+.doc-page th { text-align: left; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.doc-page td, .doc-page th { padding: 8px 10px; vertical-align: top; }

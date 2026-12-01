@@ -1,0 +1,134 @@
+# Zen Task v2 — Zenthoz Technologies
+
+Internal workspace for Zenthoz: clients, contracts and monthly billing, invoices with part payments, the company
+ledger, Stripe payment links, WhatsApp/email to clients, tasks, team and company notes.
+
+One Cloudflare Worker serves everything:
+
+```
+Browser ──> Worker "zentask" (wrangler.jsonc)
+            ├── /        React app (Vite build in dist/)
+            └── /api/*   Hono API → D1 database "zentask-db"
+                                   → Email Service (send as accounts@zenthoz.com)
+```
+
+## What's in it
+
+| Area | What it does |
+| --- | --- |
+| **Dashboard** | Cash balance, this month in/out, unpaid invoices, overdue and upcoming client payments, tasks this week, recent receipts, client posts. |
+| **Clients** | Profile, businesses, contracts, **payment history per client** (tick months → one combined invoice, or *Invoice* on a single month), mark paid, reminders, tasks, notes & links, post schedule, message history, assigned Stripe links. |
+| **CRM** | Opens the Zenthoz CRM (`CRM_URL` in `wrangler.jsonc`). Replaces the old Leads tab. |
+| **Accounts** | **Ledger** (the Zenthoz-tab ledger: monthly B/F, running balance, owner loans, client credits, CSV), **Invoices & quotations**, **Receivables** (create monthly dues for all contracts), **Stripe links**, company bills, payroll. |
+| **Invoices** | Edit + live A4 preview with Zenthoz header/footer, bank details and Stripe link; PDF download; email from accounts@zenthoz.com with preview and PDF attached; WhatsApp message preview → open in WhatsApp. |
+| **Part payments** | *Record payment → Part payment*: enter what the client paid. The amount is spread over the invoice lines in order, the matching months are marked paid/part-paid, a ledger income row is added, and a **balance invoice** is drafted for what's left with a note of what was received and when. The original is closed as "Balance moved". Undo works by deleting the balance invoice and then the payment. |
+| **Tasks / Team / Company** | Tasks (internal and per client), employees and projects, quick notepads, links, service packages, reviews, goals, company documents. |
+| **Settings** | Change your name / email / password, add or reset admins, branding & bank details, invoice numbering, email sender. |
+
+Removed from V1: AI chat & AI tab, Gmail, the moving pet, the terminal banner, Google Drive browser, leads sheets,
+flashboards, personal finance pages.
+
+## Logins
+
+Two admins are created by `migrations/0002_seed.sql` (Iqam and Nabeel, with the passwords you chose; only salted
+PBKDF2 hashes are stored). Change them any time in **Settings → My account**, or reset another admin's password in
+**Settings → Admins**.
+
+Locked out completely? Make a new hash and write it to D1:
+
+```bash
+node scripts/hash-password.mjs "new password"
+npx wrangler d1 execute DB --remote --command "UPDATE users SET password_hash='<hash>' WHERE email='<email>'"
+```
+
+## Deploy to Cloudflare (Zenthoz account)
+
+`wrangler.jsonc` pins the Zenthoz account (`4cadf7a1…`). Check you're signed in to it first:
+
+```bash
+npx wrangler whoami
+```
+
+1. **Install**
+
+   ```bash
+   npm install
+   ```
+
+2. **Create the database** and paste the printed `database_id` into `wrangler.jsonc` (replace the zeros):
+
+   ```bash
+   npx wrangler d1 create zentask-db
+   ```
+
+3. **Create the tables, admins and Stripe plans**
+
+   ```bash
+   npm run db:migrate:remote
+   ```
+
+4. **Bring over the V1 data** (clients, contracts, payments, ledger, invoices, employees, notes…). V1's data already
+   lives in the old D1 database `zen-task-db`. Export it and convert it:
+
+   ```bash
+   npx wrangler d1 export zen-task-db --remote --output .migration/v1.sql
+   ```
+
+   ```bash
+   node scripts/import-v1.mjs .migration/v1.sql
+   ```
+
+   ```bash
+   npm run db:import:remote
+   ```
+
+   `.migration/` is gitignored because it contains client data. The import keeps V1 ids, marks V1 "paid" months as
+   paid, links V1 payment-invoices to their months, turns old per-client Stripe links into assigned links, and keeps
+   the bundled Zenthoz header/footer images.
+
+5. **Deploy**
+
+   ```bash
+   npm run deploy
+   ```
+
+   Or connect GitHub for automatic deploys: Cloudflare dashboard → Workers & Pages → Create → Import a repository →
+   this repo. Build command `npm ci && npm run build`, deploy command `npx wrangler deploy`.
+
+6. **Email as accounts@zenthoz.com** — Cloudflare Email Service needs zenthoz.com onboarded (its DNS on Cloudflare;
+   keep the existing Hostinger MX records so the mailbox keeps receiving):
+
+   ```bash
+   npx wrangler email sending enable zenthoz.com
+   ```
+
+   Until then, *Send email* shows a clear error and WhatsApp/PDF download still work.
+
+## Develop locally
+
+```bash
+npm run db:migrate:local
+```
+
+```bash
+npm run build && npm run dev:api
+```
+
+Open http://localhost:8787. For hot reload, run `npm run dev:api` and `npm run dev` together and open
+http://localhost:5173 (Vite forwards `/api` to Wrangler). Local email sending is simulated by Wrangler: messages
+and attachments are written under `.wrangler/tmp/email/` and nothing is delivered.
+
+## Code map
+
+```
+migrations/          D1 schema (0001) and starting data (0002: admins, Stripe plans, settings)
+worker/index.ts      API routes (auth, admins, settings, dashboard, clients, receivables, invoices, email, CRUD)
+worker/billing.ts    invoice totals, part-payment allocation, balance invoices, monthly dues
+worker/crud.ts       whitelisted table CRUD (columns read from the schema)
+worker/auth.ts       PBKDF2 passwords, HttpOnly session cookie
+worker/email.ts      Cloudflare Email Service sender + message log
+src/pages/           Dashboard, Clients, ClientDetail, Accounts, InvoicePage, Tasks, Team, Company, Settings
+src/components/      UI kit, Ledger, InvoiceDocument (A4), Email/WhatsApp dialogs, RecordPayment
+scripts/             import-v1.mjs (V1 → v2 data), hash-password.mjs
+public/brand/        Zenthoz header, footer, logo, icon
+```
