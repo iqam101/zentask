@@ -231,7 +231,7 @@ app.get('/clients/:id/overview', async (c) => {
 // ───────────── Receivables (contract billing periods) ─────────────
 app.get('/receivables', async (c) => {
   const status = c.req.query('status');
-  const where = status === 'open' ? `WHERE p.status IN ('pending','overdue','partial')` : status ? `WHERE p.status = ?` : '';
+  const where = status === 'open' ? `WHERE p.status IN ('pending','overdue','partial') AND p.due_date < date('now', 'start of month', '+1 month')` : status ? `WHERE p.status = ?` : '';
   const stmt = c.env.DB.prepare(
     `SELECT p.*, c.contract_type, c.client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
      FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id

@@ -10,6 +10,10 @@ import { bankText, useSettings } from '@/lib/settings';
 import { createDraftInvoice, invoiceBalance, reminderWhatsApp } from '@/lib/invoice';
 import type { Client, Contract, Invoice, Payment, StripeLink } from '@/lib/types';
 import { STRIPE_CATEGORIES } from '@/lib/types';
+
+const OPEN = ['pending', 'overdue', 'partial'];
+/** Billing periods due by the end of this month (V1 pre-created some periods years ahead). */
+const dueByNow = (p: Payment) => (p.due_date || '').slice(0, 7) <= monthKey();
 import { CLIENT_FIELDS } from './Clients';
 import { CrudList, RecordForm, type FieldDef } from '@/components/CrudList';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
@@ -74,7 +78,7 @@ export default function ClientDetail() {
   if (loading && !data) return <Spinner />;
   if (!data) return <Empty title="Client not found" />;
   const c = data.client;
-  const unpaid = data.payments.filter((p) => ['pending', 'overdue', 'partial'].includes(p.status));
+  const unpaid = data.payments.filter((p) => OPEN.includes(p.status) && dueByNow(p));
   const owed = unpaid.reduce((s, p) => s + p.amount - (p.amount_paid || 0), 0);
   const openInvoices = data.invoices.filter((i) => i.doc_type === 'invoice' && ['draft', 'sent', 'partial'].includes(i.status));
   const invoiceOwed = openInvoices.reduce((s, i) => s + invoiceBalance(i), 0);
@@ -433,11 +437,16 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
   const [editPeriod, setEditPeriod] = useState<Record<string, any> | null>(null);
   const [remind, setRemind] = useState(false);
   const [showPaid, setShowPaid] = useState(false);
+  const [showUpcoming, setShowUpcoming] = useState(false);
   const { busy, run } = useAction();
 
-  const periods = useMemo(() => data.payments.filter((p) => showPaid || p.status !== 'paid'), [data.payments, showPaid]);
+  const upcoming = data.payments.filter((p) => !dueByNow(p) && p.status !== 'paid').length;
+  const periods = useMemo(
+    () => data.payments.filter((p) => (showPaid || p.status !== 'paid') && (showUpcoming || dueByNow(p))),
+    [data.payments, showPaid, showUpcoming],
+  );
   const invoiceById = new Map(data.invoices.map((i) => [i.id, i]));
-  const unpaid = data.payments.filter((p) => ['pending', 'overdue', 'partial'].includes(p.status));
+  const unpaid = data.payments.filter((p) => OPEN.includes(p.status) && dueByNow(p));
   const selectedRows = data.payments.filter((p) => selected.has(p.id));
 
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -464,6 +473,7 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="mr-auto text-sm font-semibold">Payment history</h2>
           <Toggle checked={showPaid} onChange={setShowPaid} label={<span className="text-xs text-ink-soft">Show paid</span>} />
+          {upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Upcoming ({upcoming})</span>} />}
           <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={generate} loading={busy}>Create this month's dues</Button>
           {unpaid.length > 0 && <Button size="sm" variant="secondary" icon={<MessageCircle className="h-3.5 w-3.5" />} onClick={() => setRemind(true)}>Reminder</Button>}
         </div>

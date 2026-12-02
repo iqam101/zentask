@@ -1,6 +1,6 @@
 // Convert Zen Task V1 data into INSERTs for this (v2) schema.
 //
-// Input: a SQL dump of the V1 database, e.g. the existing Cloudflare D1 copy of the Supabase data:
+// Input: the Supabase SQL-Editor export (.csv/.json, see README) or a SQL dump of the V1 database, e.g.
 //   npx wrangler d1 export zen-task-db --remote --output .migration/v1.sql
 // (any SQL file with the V1 CREATE TABLE + INSERT statements works; pass extra files if the schema
 //  and the data are separate, schema first).
@@ -25,11 +25,42 @@ if (!inputs.length) {
   process.exit(1);
 }
 
-// ---- Load V1 dump into an in-memory SQLite database
+// ---- Load V1 data into an in-memory SQLite database
 const old = new DatabaseSync(':memory:');
+
+/** Supabase export: one JSON object {table: [rows]} — as .json, or the SQL Editor's one-cell CSV download. */
+function readSupabaseJson(text) {
+  let s = text.replace(/^﻿/, '').trim();
+  if (!s.startsWith('{')) {
+    s = s.slice(s.indexOf('\n') + 1).trim(); // drop the CSV header row
+    if (s.startsWith('"')) s = s.slice(1, -1).replace(/""/g, '"');
+  }
+  return JSON.parse(s);
+}
+function loadJsonTables(data) {
+  for (const [table, list] of Object.entries(data)) {
+    if (!Array.isArray(list) || !list.length) continue;
+    const cols = [...new Set(list.flatMap((r) => Object.keys(r)))];
+    old.exec(`CREATE TABLE "${table}" (${cols.map((c) => `"${c}"`).join(',')})`);
+    const ins = old.prepare(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${cols.map(() => '?').join(',')})`);
+    for (const r of list) {
+      ins.run(
+        ...cols.map((c) => {
+          const v = r[c];
+          if (v === undefined || v === null) return null;
+          if (typeof v === 'boolean') return v ? 1 : 0;
+          if (typeof v === 'object') return JSON.stringify(v); // jsonb / arrays
+          return v;
+        }),
+      );
+    }
+  }
+}
+
 for (const f of inputs) {
-  const sql = readFileSync(f, 'utf8').replace(/^PRAGMA [^;]+;/gim, '');
-  old.exec(sql);
+  const text = readFileSync(f, 'utf8');
+  if (/\.(json|csv)$/i.test(f)) loadJsonTables(readSupabaseJson(text));
+  else old.exec(text.replace(/^PRAGMA [^;]+;/gim, ''));
 }
 const oldTables = new Set(old.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
 const oldCols = (t) => old.prepare(`PRAGMA table_info("${t}")`).all().map((c) => c.name);
@@ -172,25 +203,15 @@ for (const r of rows('payment_links')) {
 // ---- Message history
 copy('message_log', 'message_log', (r) => ({ ...r, created_by: r.sent_by ?? null, status: r.status === 'sent' ? 'sent' : r.status === 'failed' ? 'failed' : 'prepared' }));
 
-// ---- Branding / company details -> settings (keep the bundled header/footer images)
+// ---- Branding: keep v2's company name, accounts@ email, colours and bundled images; only fill in
+// contact details V1 had (phone, address, registration, website, signatory).
 const brand = rows('branding_settings')[0];
 if (brand) {
-  const b = {
-    company_name: brand.company_name || 'Zenthoz Technologies',
-    company_address: brand.company_address || '',
-    company_phone: brand.company_phone || '',
-    company_email: brand.company_email || 'accounts@zenthoz.com',
-    company_website: brand.company_website || 'www.zenthoz.com',
-    company_registration: brand.company_registration || '',
-    primary_color: '#66106f',
-    header_image_url: '/brand/header.jpg',
-    footer_image_url: '/brand/footer.jpg',
-    logo_url: '/brand/logo.png',
-    signature_image_url: '',
-    signatory_name: brand.signatory_name || '',
-    signatory_title: brand.signatory_title || 'Director',
-  };
-  out.push(`INSERT INTO settings (key, value) VALUES ('branding', ${lit(JSON.stringify(b))}) ON CONFLICT(key) DO UPDATE SET value = excluded.value;`);
+  const b = {};
+  for (const k of ['company_address', 'company_phone', 'company_registration', 'company_website', 'signatory_name', 'signatory_title']) {
+    if (brand[k]) b[k] = brand[k];
+  }
+  if (Object.keys(b).length) out.push(`UPDATE settings SET value = json_patch(value, ${lit(JSON.stringify(b))}) WHERE key = 'branding';`);
 }
 
 // Continue invoice numbering after the highest imported number

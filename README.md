@@ -67,16 +67,16 @@ npx wrangler whoami
    npm run db:migrate:remote
    ```
 
-4. **Bring over the V1 data** (clients, contracts, payments, ledger, invoices, employees, notes…). V1's data already
-   lives in the old D1 database `zen-task-db`. Export it and convert it:
+4. **Bring over the V1 data** (clients, contracts, payments, ledger, invoices, employees, notes…). V1's data is in its
+   Supabase project. In Supabase → SQL Editor run a query that returns every public table as one JSON object
+   (`select json_object_agg(table_name, …)`), download the result as CSV, save it as `.migration/v1-supabase.csv`
+   and convert it:
 
    ```bash
-   npx wrangler d1 export zen-task-db --remote --output .migration/v1.sql
+   node scripts/import-v1.mjs .migration/v1-supabase.csv
    ```
 
-   ```bash
-   node scripts/import-v1.mjs .migration/v1.sql
-   ```
+   (A SQL dump of a V1 database also works: `node scripts/import-v1.mjs v1.sql`.)
 
    ```bash
    npm run db:import:remote
