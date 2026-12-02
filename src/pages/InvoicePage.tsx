@@ -11,6 +11,7 @@ import { clientSnapshot, invoiceBalance, invoiceEmail, invoiceWhatsApp, lineTota
 import { downloadPdf, pdfBase64 } from '@/lib/pdf';
 import type { Client, Invoice, InvoicePayment, LineItem, Payment, StripeLink } from '@/lib/types';
 import { InvoiceDocument } from '@/components/InvoiceDocument';
+import { InvoiceItemPicker } from '@/components/InvoiceItemPicker';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
 import { METHODS, RecordPaymentDialog } from '@/components/RecordPayment';
 import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Textarea, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
@@ -211,8 +212,19 @@ export default function InvoicePage() {
           <Card className="p-4">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-sm font-semibold">Items</h3>
-              {!locked && <Button size="sm" variant="secondary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setDialog('add')}>Add</Button>}
+              {!locked && <Button size="sm" variant="secondary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setDialog('add')}>More…</Button>}
             </div>
+            {!locked && (
+              <InvoiceItemPicker
+                invoice={inv}
+                onAdd={(items, month) =>
+                  set({
+                    line_items: [...inv.line_items.filter((li) => li.name || li.unit_price), ...items],
+                    ...(month && !isQuote && /^invoice$/i.test(inv.title.trim()) ? { title: `Invoice — ${fmtMonth(month)}` } : {}),
+                  })
+                }
+              />
+            )}
             <div className="space-y-3">
               {inv.line_items.map((li, i) => (
                 <LineEditor
