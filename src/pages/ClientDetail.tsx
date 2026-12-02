@@ -444,12 +444,20 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
   const [remind, setRemind] = useState(false);
   const [showPaid, setShowPaid] = useState(false);
   const [showUpcoming, setShowUpcoming] = useState(false);
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const { busy, run } = useAction();
+
+  // Overdue = still unpaid (or part-paid) and past its due date: what the client should pay first.
+  const overdue = useMemo(
+    () => data.payments.filter((p) => OPEN.includes(p.status) && p.due_date < todayISO()).sort((a, b) => a.due_date.localeCompare(b.due_date)),
+    [data.payments],
+  );
+  const overdueTotal = overdue.reduce((s, p) => s + p.amount - (p.amount_paid || 0), 0);
 
   const upcoming = data.payments.filter((p) => !dueByNow(p) && p.status !== 'paid').length;
   const periods = useMemo(
-    () => data.payments.filter((p) => (showPaid || p.status !== 'paid') && (showUpcoming || dueByNow(p))),
-    [data.payments, showPaid, showUpcoming],
+    () => (overdueOnly ? overdue : data.payments.filter((p) => (showPaid || p.status !== 'paid') && (showUpcoming || dueByNow(p)))),
+    [data.payments, showPaid, showUpcoming, overdueOnly, overdue],
   );
   const invoiceById = new Map(data.invoices.map((i) => [i.id, i]));
   const unpaid = data.payments.filter((p) => OPEN.includes(p.status) && dueByNow(p));
@@ -483,11 +491,25 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
       <section>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="mr-auto text-sm font-semibold">Payment history</h2>
-          <Toggle checked={showPaid} onChange={setShowPaid} label={<span className="text-xs text-ink-soft">Show paid</span>} />
-          {upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Upcoming ({upcoming})</span>} />}
+          <Toggle checked={overdueOnly} onChange={setOverdueOnly} label={<span className={cx('text-xs', overdue.length ? 'font-semibold text-red-600' : 'text-ink-soft')}>Overdue ({overdue.length})</span>} />
+          {!overdueOnly && <Toggle checked={showPaid} onChange={setShowPaid} label={<span className="text-xs text-ink-soft">Show paid</span>} />}
+          {!overdueOnly && upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Upcoming ({upcoming})</span>} />}
           <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={generate} loading={busy}>Create this month's dues</Button>
           {unpaid.length > 0 && <Button size="sm" variant="secondary" icon={<MessageCircle className="h-3.5 w-3.5" />} onClick={() => setRemind(true)}>Reminder</Button>}
         </div>
+
+        {overdueOnly && overdue.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+            <div className="mr-auto">
+              <p className="text-sm font-semibold text-red-700">To pay now: {money(overdueTotal)}</p>
+              <p className="text-xs text-red-700/80">
+                {overdue.length} overdue month{overdue.length === 1 ? '' : 's'}, oldest due {fmtDate(overdue[0].due_date)}
+              </p>
+            </div>
+            <Button size="sm" variant="secondary" onClick={() => setSelected(new Set(overdue.map((p) => p.id)))}>Select all</Button>
+            <Button size="sm" variant="secondary" icon={<MessageCircle className="h-3.5 w-3.5" />} onClick={() => setRemind(true)}>Reminder</Button>
+          </div>
+        )}
 
         {selected.size > 0 && (
           <div className="sticky top-14 md:top-2 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm text-white shadow-lg">
@@ -500,7 +522,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
         )}
 
         {periods.length === 0 ? (
-          <Card><Empty title={data.contracts.length ? 'No unpaid billing periods' : 'No contracts yet'}>{data.contracts.length ? 'Turn on “Show paid” to see history.' : 'Add a contract to start billing.'}</Empty></Card>
+          <Card><Empty title={overdueOnly ? 'Nothing overdue' : data.contracts.length ? 'No unpaid billing periods' : 'No contracts yet'}>{data.contracts.length ? 'Turn on “Show paid” to see history.' : 'Add a contract to start billing.'}</Empty></Card>
         ) : (
           <Card className="divide-y divide-[#efecf1]">
             {periods.map((p) => {
