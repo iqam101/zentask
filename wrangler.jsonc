@@ -1,8 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "zentask",
-  // Zenthoz Technologies' Cloudflare account. Pinned so a deploy can never land in a client's account.
-  "account_id": "4cadf7a19d736b77aab4e27d926e22d7",
+  // Iqam's Cloudflare account (iqam4000@…). Pinned so a deploy can never land in another (client's) account.
+  "account_id": "5cd117878e0b3b148791f05ed04f9b79",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -19,8 +19,8 @@
     {
       "binding": "DB",
       "database_name": "zentask-db",
-      // Replace with the id printed by `npx wrangler d1 create zentask-db` (see README).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // No database_id: the first `wrangler deploy` creates "zentask-db" in the account automatically.
+      // You may paste its id here afterwards (Workers & Pages → D1), but it isn't required.
       "migrations_dir": "migrations"
     }
   ],

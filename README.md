@@ -41,9 +41,10 @@ node scripts/hash-password.mjs "new password"
 npx wrangler d1 execute DB --remote --command "UPDATE users SET password_hash='<hash>' WHERE email='<email>'"
 ```
 
-## Deploy to Cloudflare (Zenthoz account)
+## Deploy to Cloudflare (Iqam's account)
 
-`wrangler.jsonc` pins the Zenthoz account (`4cadf7a1…`). Check you're signed in to it first:
+`wrangler.jsonc` pins Iqam's Cloudflare account (`5cd11787…`, iqam4000@…). Check Wrangler is signed in to it first
+(`npx wrangler login` if not):
 
 ```bash
 npx wrangler whoami
@@ -55,11 +56,8 @@ npx wrangler whoami
    npm install
    ```
 
-2. **Create the database** and paste the printed `database_id` into `wrangler.jsonc` (replace the zeros):
-
-   ```bash
-   npx wrangler d1 create zentask-db
-   ```
+2. **Database** — nothing to create by hand: the first deploy (step 5, or the Workers Builds run) creates the D1
+   database `zentask-db` automatically. Deploy once before steps 3–4.
 
 3. **Create the tables, admins and Stripe plans**
 
