@@ -92,7 +92,8 @@ npx wrangler whoami
    ```
 
    Or connect GitHub for automatic deploys: Cloudflare dashboard → Workers & Pages → Create → Import a repository →
-   this repo. Build command `npm ci && npm run build`, deploy command `npx wrangler deploy`.
+   this repo. Build command `npm ci && npm run build`, deploy command `npm run deploy:ci` (applies any new
+   `migrations/` file to the live database, then deploys).
 
 6. **Email as accounts@zenthoz.com** — Cloudflare Email Service needs zenthoz.com onboarded (its DNS on Cloudflare;
    keep the existing Hostinger MX records so the mailbox keeps receiving):
@@ -132,10 +133,18 @@ scripts/             import-v1.mjs (V1 → v2 data), hash-password.mjs
 public/brand/        Zenthoz header, footer, logo, icon
 ```
 
-## Updating
+## Updating (from any computer)
 
-After pulling changes that add a file in `migrations/`, apply it to the live database (signed in to Iqam's account):
+Pushing to `main` on GitHub is the whole release: Cloudflare Workers Builds (Iqam's account) builds the app, applies
+any new file in `migrations/` to the live database, and deploys. No Wrangler login or local commands are needed.
 
-```bash
-npm run db:migrate:remote
-```
+This needs the Workers Builds **deploy command** set to `npm run deploy:ci` (Cloudflare dashboard → Workers & Pages →
+zentask → Settings → Build). With the old `npx wrangler deploy`, the code deploys but database changes don't, and you
+would have to run `npm run db:migrate:remote` yourself.
+
+Database changes always go in a **new** numbered file in `migrations/` (e.g. `0005_….sql`). Never edit a migration
+that has already been applied: D1 records which files ran and won't run an edited one again. Never put
+`db:import:remote` in a build: it is the one-time V1 import.
+
+The sidebar shows "Updated <date, time>" — the time the running version was built — so you can tell whether the
+live site has the latest push.

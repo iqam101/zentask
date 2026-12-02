@@ -1,0 +1,35 @@
+# Zen Task (Zenthoz Technologies)
+
+One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind UI in `src/`) with one D1 database
+`zentask-db`. See README.md for features and the code map.
+
+## How releases work
+
+- Pushing to `main` on GitHub (`iqam101/zentask`) releases the app. Cloudflare Workers Builds, in Iqam's Cloudflare
+  account (`5cd117878e0b3b148791f05ed04f9b79`, pinned in `wrangler.jsonc`), runs `npm ci && npm run build`, then
+  `npm run deploy:ci`, which applies new `migrations/` files to the live database and deploys.
+- So no Wrangler login or remote commands are needed on this computer. Don't run `wrangler deploy` or
+  `--remote` database commands unless the user asks for them. Never deploy to any other Cloudflare account.
+- Before pushing, run `npm run typecheck` and `npm run build`. Both must pass, or the Cloudflare build fails and
+  nothing goes live.
+
+## Database changes
+
+- Every schema or data change goes in a **new** numbered file: `migrations/0005_<what>.sql`, `0006_…`, and so on.
+  Never edit a migration that has already been pushed: D1 records which files ran and won't run an edited one again.
+- Write migrations so they are safe on the live data: `INSERT … WHERE NOT EXISTS`, `INSERT OR IGNORE`, and no
+  `DELETE` without a precise `WHERE`.
+- Test locally first: `npm run db:migrate:local`, then `npm run build && npm run dev:api`, and open
+  http://localhost:8787.
+- `npm run db:import:remote` is the one-time V1 import. Never run it again and never add it to a build.
+  `.migration/` holds client data, is gitignored, and must never be committed.
+
+## Business rules
+
+- Recurring (automatic monthly or yearly dues): Maintenance, Social Media Management, Travel Management System and
+  Hamdhan's yearly "Other". Web Development is always one-off; the API forces this when a contract is saved.
+- Social Media Management also gets a draft invoice prepared each month (`auto_invoice`). A daily cron at 00:30 UTC
+  (6:00 AM Sri Lanka) creates the dues and draft invoices.
+- Invoices link their lines to billing periods with `payment_id`, so paying an invoice marks those months paid.
+  Part payments create a balance invoice.
+- Admins are Iqam and Nabeel. Never commit passwords, tokens or `.dev.vars`.
