@@ -371,11 +371,18 @@ export async function generateDues(env: Env, throughMonth: string) {
   for (const c of contracts.results) {
     const step = STEP[c.billing_frequency] ?? 1;
     // Continue from the latest billing period, keeping its due day and month offset.
-    const latest = await env.DB.prepare(
-      'SELECT due_date, COALESCE(payment_month, due_date) AS m FROM payments WHERE contract_id = ? ORDER BY m DESC, due_date DESC LIMIT 1',
-    )
-      .bind(c.id)
-      .first<{ due_date: string; m: string }>();
+    // (Periods invoiced ahead of time from "New invoice" are ignored here, so no month in between is skipped.)
+    const latest =
+      (await env.DB.prepare(
+        `SELECT due_date, COALESCE(payment_month, due_date) AS m FROM payments WHERE contract_id = ? AND substr(COALESCE(payment_month, due_date),1,7) <= ? ORDER BY m DESC, due_date DESC LIMIT 1`,
+      )
+        .bind(c.id, currentMonth.slice(0, 7))
+        .first<{ due_date: string; m: string }>()) ??
+      (await env.DB.prepare(
+        'SELECT due_date, COALESCE(payment_month, due_date) AS m FROM payments WHERE contract_id = ? ORDER BY m DESC, due_date DESC LIMIT 1',
+      )
+        .bind(c.id)
+        .first<{ due_date: string; m: string }>());
     const start = (c.billing_start_date || c.contract_date).slice(0, 10);
     let due: string;
     let month: string;
@@ -410,6 +417,34 @@ export async function generateDues(env: Env, throughMonth: string) {
   // Roll pending → overdue
   await env.DB.prepare(`UPDATE payments SET status = 'overdue' WHERE status = 'pending' AND due_date < ?`).bind(today()).run();
   return created;
+}
+
+/**
+ * The billing period of a contract for one month (YYYY-MM), created if it does not exist yet.
+ * Used by "New invoice" when you pick a client's services and the month to bill.
+ */
+export async function ensurePeriod(env: Env, contractId: string, month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpError(400, 'Choose a month');
+  const c = await env.DB.prepare('SELECT id, payment_amount, billing_day, contract_date, billing_start_date FROM contracts WHERE id = ?')
+    .bind(contractId)
+    .first<{ id: string; payment_amount: number | null; billing_day: number | null; contract_date: string; billing_start_date: string | null }>();
+  if (!c) throw new HttpError(404, 'Contract not found');
+  const sql = `SELECT p.*, ct.contract_type FROM payments p JOIN contracts ct ON ct.id = p.contract_id`;
+  const existing = await env.DB.prepare(`${sql} WHERE p.contract_id = ? AND substr(COALESCE(p.payment_month, p.due_date),1,7) = ? ORDER BY p.due_date LIMIT 1`)
+    .bind(contractId, month)
+    .first();
+  if (existing) return existing;
+  if (!(Number(c.payment_amount) > 0)) throw new HttpError(400, 'This service has no amount set. Add the amount on the contract first.');
+  const day = c.billing_day || Number((c.billing_start_date || c.contract_date || '').slice(8, 10)) || 1;
+  const due = `${month}-${String(Math.min(day, 28)).padStart(2, '0')}`;
+  const row = (await insertRow(env, 'payments', {
+    contract_id: contractId,
+    amount: c.payment_amount,
+    due_date: due,
+    payment_month: `${month}-01`,
+    status: due < today() ? 'overdue' : 'pending',
+  })) as { id: string };
+  return env.DB.prepare(`${sql} WHERE p.id = ?`).bind(row.id).first();
 }
 
 /** Mark a billing period paid without an invoice (e.g. cash received). */

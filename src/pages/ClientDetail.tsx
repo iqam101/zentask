@@ -17,6 +17,7 @@ const dueByNow = (p: Payment) => (p.due_date || '').slice(0, 7) <= monthKey();
 import { CLIENT_FIELDS } from './Clients';
 import { CrudList, RecordForm, type FieldDef } from '@/components/CrudList';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
+import { NewInvoiceDialog } from '@/components/NewInvoiceDialog';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
 
 interface Overview {
@@ -74,6 +75,7 @@ export default function ClientDetail() {
   const { data, loading, reload } = useApi<Overview>(`/clients/${id}/overview`, [id]);
   const [editing, setEditing] = useState<Record<string, any> | null>(null);
   const [compose, setCompose] = useState<null | 'email' | 'whatsapp'>(null);
+  const [newDoc, setNewDoc] = useState<null | 'invoice' | 'quotation'>(null);
   const { busy, run } = useAction();
   const nav = useNavigate();
   const settings = useSettings();
@@ -122,9 +124,10 @@ export default function ClientDetail() {
         <Button variant="success" size="sm" icon={<MessageCircle className="h-4 w-4" />} onClick={() => setCompose('whatsapp')} disabled={!waNumber(c.phone_whatsapp || c.phone_number)}>WhatsApp</Button>
         <Button variant="secondary" size="sm" icon={<Mail className="h-4 w-4" />} onClick={() => setCompose('email')}>Email</Button>
         {c.phone_number && <a href={`tel:${c.phone_number}`}><Button variant="secondary" size="sm" icon={<Phone className="h-4 w-4" />}>Call</Button></a>}
-        <Button variant="secondary" size="sm" icon={<FilePlus2 className="h-4 w-4" />} onClick={() => run(async () => { const inv = await createDraftInvoice(c, { stripeUrl }); nav(`/accounts/invoices/${inv.id}`); })}>New invoice</Button>
-        <Button variant="secondary" size="sm" icon={<FileText className="h-4 w-4" />} onClick={() => run(async () => { const inv = await createDraftInvoice(c, { docType: 'quotation' }); nav(`/accounts/invoices/${inv.id}`); })}>Quotation</Button>
+        <Button variant="secondary" size="sm" icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setNewDoc('invoice')}>New invoice</Button>
+        <Button variant="secondary" size="sm" icon={<FileText className="h-4 w-4" />} onClick={() => setNewDoc('quotation')}>Quotation</Button>
       </div>
+      <NewInvoiceDialog open={!!newDoc} docType={newDoc ?? 'invoice'} client={c} onClose={() => setNewDoc(null)} />
 
       {(owed > 0 || invoiceOwed > 0) && (
         <div className="mb-4 grid grid-cols-2 gap-3">

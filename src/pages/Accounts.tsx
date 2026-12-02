@@ -8,6 +8,7 @@ import { createDraftInvoice, invoiceBalance } from '@/lib/invoice';
 import type { Client, Invoice, Payment, StripeLink } from '@/lib/types';
 import { STRIPE_CATEGORIES } from '@/lib/types';
 import { Ledger } from '@/components/Ledger';
+import { NewInvoiceDialog } from '@/components/NewInvoiceDialog';
 import { CrudList } from '@/components/CrudList';
 import { MarkPaidDialog } from './ClientDetail';
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Stat, StatusBadge, Tabs, cx, useAction, useToast } from '@/components/ui';
@@ -107,34 +108,8 @@ function Invoices() {
           ))}
         </Card>
       )}
-      <ClientPicker open={!!picking} docType={picking ?? 'invoice'} onClose={() => setPicking(null)} />
+      <NewInvoiceDialog open={!!picking} docType={picking ?? 'invoice'} onClose={() => setPicking(null)} />
     </div>
-  );
-}
-
-function ClientPicker({ open, onClose, docType }: { open: boolean; onClose: () => void; docType: 'invoice' | 'quotation' }) {
-  const [clients, setClients] = useState<Client[]>([]);
-  const [id, setId] = useState('');
-  const { busy, run } = useAction();
-  const nav = useNavigate();
-  useEffect(() => {
-    if (open) db.list<Client>('clients').then(setClients);
-  }, [open]);
-  const go = () =>
-    run(async () => {
-      const c = clients.find((x) => x.id === id);
-      if (!c) throw new Error('Choose a client');
-      const ov = await api<{ stripe_links: StripeLink[] }>(`/clients/${c.id}/overview`);
-      const link = ov.stripe_links.find((l) => l.custom_url || l.url);
-      const inv = await createDraftInvoice(c, { docType, stripeUrl: link ? link.custom_url || link.url : null });
-      nav(`/accounts/invoices/${inv.id}`);
-    });
-  return (
-    <Modal open={open} onClose={onClose} title={docType === 'quotation' ? 'New quotation' : 'New invoice'} size="sm" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={go} disabled={!id}>Create</Button></>}>
-      <Field label="Client" hint="To bill unpaid months, open the client's Payments tab and tick the months instead.">
-        <Select value={id} onChange={(e) => setId(e.target.value)} placeholder="Choose a client…" options={clients.filter((c) => c.client_status === 'active').map((c) => ({ value: c.id, label: clientLabel(c) }))} />
-      </Field>
-    </Modal>
   );
 }
 

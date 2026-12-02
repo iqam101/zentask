@@ -20,8 +20,14 @@ export function totals(items: LineItem[], discount = 0, taxPercent = 0) {
   return { subtotal, tax, total: Math.round((afterDiscount + tax) * 100) / 100 };
 }
 
-/** Build and save a draft invoice for a client, optionally from billing periods. Returns the new invoice. */
-export async function createDraftInvoice(client: Client, opts: { payments?: Payment[]; stripeUrl?: string | null; docType?: 'invoice' | 'quotation' } = {}) {
+/**
+ * Build and save a draft invoice for a client from billing periods (services for a month) and/or extra
+ * lines such as packages. `month` (YYYY-MM) names the invoice when it has no billing periods. Returns the new invoice.
+ */
+export async function createDraftInvoice(
+  client: Client,
+  opts: { payments?: Payment[]; items?: LineItem[]; month?: string; stripeUrl?: string | null; docType?: 'invoice' | 'quotation' } = {},
+) {
   const s = await loadSettings();
   const pays = [...(opts.payments ?? [])].sort((a, b) => (a.payment_month || a.due_date).localeCompare(b.payment_month || b.due_date));
   const items: LineItem[] = pays.map((p) => {
@@ -36,7 +42,9 @@ export async function createDraftInvoice(client: Client, opts: { payments?: Paym
       payment_id: p.id,
     };
   });
+  items.push(...(opts.items ?? []));
   const months = [...new Set(pays.map((p) => fmtMonth(p.payment_month || p.due_date)))];
+  if (!months.length && opts.month) months.push(fmtMonth(opts.month));
   const isQuote = opts.docType === 'quotation';
   const title = isQuote
     ? 'Quotation'

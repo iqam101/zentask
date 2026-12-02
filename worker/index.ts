@@ -8,6 +8,7 @@ import {
   createInvoice,
   deleteInvoice,
   deleteInvoicePayment,
+  ensurePeriod,
   generateDues,
   markPeriodPaid,
   prepareMonthlyInvoices,
@@ -252,6 +253,12 @@ app.get('/receivables', async (c) => {
   );
   const res = await (status && status !== 'open' ? stmt.bind(status) : stmt).all();
   return c.json(res.results);
+});
+
+// Billing period of one service for one month (created if missing) — used by "New invoice".
+app.post('/contracts/:id/period', async (c) => {
+  const { month } = await c.req.json<{ month?: string }>();
+  return c.json(await ensurePeriod(c.env, c.req.param('id'), month ?? ''));
 });
 
 app.post('/payments/generate', async (c) => {
