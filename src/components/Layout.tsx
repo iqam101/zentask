@@ -18,6 +18,8 @@ const NAV = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const;
 
+const BUILT = new Date(__BUILD_TIME__).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
 const MOBILE_MAIN = [
   { to: '/', label: 'Dashboard', icon: CheckSquare, end: true },
   { to: '/clients', label: 'Clients', icon: Users },
@@ -50,6 +52,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div>
               <h1 className="text-xl font-bold text-gradient">Zen Task</h1>
               <p className="text-xs text-ink-soft">Zenthoz Technologies</p>
+              <p className="text-[10px] text-ink-faint" title="When this version of Zen Task was built">Updated {BUILT}</p>
             </div>
           )}
           <button onClick={() => setCollapsed((v) => !v)} className="ml-auto rounded-lg p-2 text-ink-soft hover:bg-[#efecf1]" aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}>

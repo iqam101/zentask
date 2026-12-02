@@ -137,7 +137,12 @@ export function NewInvoiceDialog({
         else pays.push({ ...(await api<Payment>(`/contracts/${r.contract.id}/period`, { body: { month } })), contract_type: name });
       }
       pays.push(...earlierRows.filter((p) => earlier.has(p.id)));
-      for (const p of packages.filter((x) => pkgs.has(x.id))) items.push({ id: rid(), name: p.name, description: p.description ?? '', quantity: 1, unit_price: Number(p.price) || 0 });
+      for (const p of packages.filter((x) => pkgs.has(x.id))) {
+        const pname = p.name.trim();
+        // On an invoice a package is for the chosen month, e.g. "Standard SMM — December 2026".
+        const description = isQuote ? p.description ?? '' : [`${pname} — ${fmtMonth(month)}`, p.description?.trim()].filter(Boolean).join('\n');
+        items.push({ id: rid(), name: pname, description, quantity: 1, unit_price: Number(p.price) || 0 });
+      }
       const link = ov?.stripe_links.find((l) => l.custom_url || l.url);
       const inv = await createDraftInvoice(client, {
         docType,
@@ -234,12 +239,12 @@ export function NewInvoiceDialog({
             </Section>
           )}
 
-          <Section title="Packages">
+          <Section title={isQuote ? 'Packages' : `Packages for ${fmtMonth(month)}`}>
             {packages.length === 0 ? (
               <p className="px-3 py-3 text-sm text-ink-soft">No packages yet. Add them under Zenthoz → Packages.</p>
             ) : (
               packages.map((p) => (
-                <Row key={p.id} checked={pkgs.has(p.id)} onToggle={() => toggle(setPkgs, p.id)} title={p.name} sub={p.category ? <span>{p.category}</span> : null} amount={Number(p.price) || 0} />
+                <Row key={p.id} checked={pkgs.has(p.id)} onToggle={() => toggle(setPkgs, p.id)} title={p.name.trim()} sub={p.category || p.description ? <span>{[p.category, p.description?.trim()].filter(Boolean).join(' · ')}</span> : null} amount={Number(p.price) || 0} />
               ))
             )}
           </Section>

@@ -332,13 +332,24 @@ app.get('/t/:table/:id', async (c) => {
   if (!row) throw new HttpError(404, 'Not found');
   return c.json(row);
 });
+// Web development is a one-off project, never a monthly bill (only its Maintenance recurs).
+const isOneOffService = (type: unknown) => typeof type === 'string' && /web\s*dev/i.test(type);
+function normalize(table: string, body: Record<string, unknown>) {
+  if (table === 'contracts' && isOneOffService(body.contract_type)) {
+    Object.assign(body, { billing_frequency: 'one_time', is_ongoing: 0, auto_bill: 0, auto_invoice: 0 });
+  }
+  return body;
+}
+
 app.post('/t/:table', async (c) => {
-  guard(c.req.param('table'), true);
-  return c.json(await insertRow(c.env, c.req.param('table'), await c.req.json()));
+  const table = c.req.param('table');
+  guard(table, true);
+  return c.json(await insertRow(c.env, table, normalize(table, await c.req.json())));
 });
 app.patch('/t/:table/:id', async (c) => {
-  guard(c.req.param('table'), true);
-  return c.json(await updateRow(c.env, c.req.param('table'), c.req.param('id'), await c.req.json()));
+  const table = c.req.param('table');
+  guard(table, true);
+  return c.json(await updateRow(c.env, table, c.req.param('id'), normalize(table, await c.req.json())));
 });
 app.delete('/t/:table/:id', async (c) => {
   guard(c.req.param('table'), true);

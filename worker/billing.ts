@@ -363,7 +363,7 @@ function addMonths(ymd: string, months: number) {
 /** Create the missing billing periods for active recurring contracts up to and including `throughMonth` (YYYY-MM). */
 export async function generateDues(env: Env, throughMonth: string) {
   const contracts = await env.DB.prepare(
-    `SELECT * FROM contracts WHERE is_active = 1 AND auto_bill = 1 AND COALESCE(payment_amount,0) > 0 AND billing_frequency NOT IN ('one_time', '')`,
+    `SELECT * FROM contracts WHERE is_active = 1 AND auto_bill = 1 AND COALESCE(payment_amount,0) > 0 AND billing_frequency NOT IN ('one_time', '') AND lower(contract_type) NOT LIKE '%web%dev%'`,
   ).all<{ id: string; contract_date: string; billing_start_date: string | null; billing_day: number | null; billing_frequency: string; payment_amount: number; expiry_date: string | null; is_ongoing: number }>();
   const endOfThrough = addMonths(`${throughMonth}-01`, 1);
   const currentMonth = today().slice(0, 7) + '-01';
