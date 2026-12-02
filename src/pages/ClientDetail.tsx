@@ -57,6 +57,9 @@ const CONTRACT_FIELDS: FieldDef[] = [
   { key: 'contract_period_months', label: 'Period (months)', type: 'number' },
   { key: 'expiry_date', label: 'Expiry date', type: 'date' },
   { key: 'is_ongoing', label: 'Ongoing', type: 'toggle', placeholder: 'Keeps billing after expiry' },
+  { key: 'auto_bill', label: 'Recurring', type: 'toggle', placeholder: 'Add the next billing period automatically' },
+  { key: 'auto_invoice', label: 'Monthly invoice', type: 'toggle', placeholder: 'Prepare a draft invoice each new month' },
+  { key: 'reminder_date', label: 'Reminder date', type: 'date', hint: 'Shows on the dashboard under Reminders' },
   { key: 'is_active', label: 'Active', type: 'toggle', placeholder: 'Bill this contract' },
   { key: 'contract_file_url', label: 'Contract file link', type: 'url', full: true },
   { key: 'website_url', label: 'Website URL', type: 'url', full: true },
@@ -159,14 +162,14 @@ export default function ClientDetail() {
         <CrudList<Contract>
           table="contracts"
           filters={{ client_id: c.id }}
-          defaults={{ contract_date: todayISO(), billing_frequency: 'monthly', is_active: 1, is_ongoing: 1, contract_period_months: 12 }}
+          defaults={{ contract_date: todayISO(), billing_frequency: 'monthly', is_active: 1, is_ongoing: 1, auto_bill: 1, auto_invoice: 0, contract_period_months: 12 }}
           fields={CONTRACT_FIELDS}
           addLabel="Add contract"
           emptyText="No contracts yet. Add one to start monthly billing."
           onChanged={reload}
           columns={[
             { label: 'Service', render: (r) => <div><div className="font-medium">{r.contract_type}</div>{r.notes && <div className="text-xs text-ink-faint line-clamp-1">{r.notes}</div>}</div> },
-            { label: 'Billing', render: (r) => <span className="capitalize">{r.billing_frequency.replace('_', '-')}</span> },
+            { label: 'Billing', render: (r) => <div className="flex flex-wrap items-center gap-1"><span className="capitalize">{(r.billing_frequency || 'one_time').replace('_', '-')}</span>{!!r.auto_bill && <Badge tone="brand">Recurring</Badge>}{!!r.auto_invoice && <Badge tone="green">Auto invoice</Badge>}</div> },
             { label: 'Since', render: (r) => fmtDate(r.contract_date) },
             { label: 'Ends', render: (r) => (r.is_ongoing ? <Badge tone="blue">Ongoing</Badge> : fmtDate(r.expiry_date)) },
             { label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> },
@@ -302,11 +305,11 @@ function OverviewTab({ data, onChanged }: { data: Overview; onChanged: () => voi
           <Info label="Drive folder" value={c.client_info_drive && <a className="text-brand-700 hover:underline" target="_blank" rel="noreferrer" href={c.client_info_drive}>Open folder</a>} />
           <Info label="Products / services" value={c.products_services} />
         </dl>
-        {c.about && <div className="mt-4 whitespace-pre-wrap rounded-lg bg-[#faf8fb] p-3 text-sm text-ink-soft">{c.about}</div>}
+        {c.about && <div className="mt-4 whitespace-pre-wrap rounded-lg bg-[#f5f3f6] p-3 text-sm text-ink-soft">{c.about}</div>}
         {socials.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-2">
             {socials.map((k) => (
-              <a key={k} href={c[k]!.startsWith('http') ? c[k]! : `https://${c[k]}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full border border-[#ece6f0] px-3 py-1 text-xs capitalize hover:bg-brand-50">
+              <a key={k} href={c[k]!.startsWith('http') ? c[k]! : `https://${c[k]}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full border border-[#e6e1e9] px-3 py-1 text-xs capitalize hover:bg-brand-50">
                 <Globe className="h-3 w-3" />{k === 'gmb' ? 'Google Business' : k}
               </a>
             ))}
@@ -386,7 +389,7 @@ function StripeLinksCard({ data, onChanged }: { data: Overview; onChanged: () =>
           {data.stripe_links.map((l) => {
             const url = l.custom_url || l.url;
             return (
-              <li key={l.assignment_id} className="rounded-lg border border-[#ece6f0] p-2.5">
+              <li key={l.assignment_id} className="rounded-lg border border-[#e6e1e9] p-2.5">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium">{l.name}</div>
@@ -459,12 +462,17 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
 
   const generate = () =>
     run(async () => {
-      const r = await api<{ created: number }>('/payments/generate', { body: { through_month: monthKey() } });
+      const r = await api<{ created: number; invoices: number }>('/payments/generate', { body: { through_month: monthKey() } });
       onChanged();
       return r;
-    }).then((r) => r && alertCreated(r.created));
+    }).then((r) => r && alertCreated(r.created, r.invoices));
 
-  const alertCreated = (n: number) => window.alert(n ? `${n} new billing period${n === 1 ? '' : 's'} created up to this month.` : 'All billing periods are already up to date.');
+  const alertCreated = (n: number, inv = 0) =>
+    window.alert(
+      (n ? `${n} new billing period${n === 1 ? '' : 's'} created up to this month (recurring contracts only).` : 'All recurring billing periods are already up to date.') +
+        (inv ? `
+${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invoices.` : ''),
+    );
 
   return (
     <div className="space-y-6">
@@ -491,7 +499,7 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
         {periods.length === 0 ? (
           <Card><Empty title={data.contracts.length ? 'No unpaid billing periods' : 'No contracts yet'}>{data.contracts.length ? 'Turn on “Show paid” to see history.' : 'Add a contract to start billing.'}</Empty></Card>
         ) : (
-          <Card className="divide-y divide-[#f3eef5]">
+          <Card className="divide-y divide-[#efecf1]">
             {periods.map((p) => {
               const open = ['pending', 'overdue', 'partial'].includes(p.status);
               const inv = p.invoice_id ? invoiceById.get(p.invoice_id) : null;
@@ -546,7 +554,7 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
         {data.invoices.length === 0 ? (
           <Card><Empty title="No invoices yet" /></Card>
         ) : (
-          <Card className="divide-y divide-[#f3eef5]">
+          <Card className="divide-y divide-[#efecf1]">
             {data.invoices.map((i) => (
               <Link key={i.id} to={`/accounts/invoices/${i.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-[#fcfbfd]">
                 <FileText className={cx('h-5 w-5 shrink-0', i.doc_type === 'quotation' ? 'text-sky-600' : 'text-brand-600')} />
@@ -617,7 +625,7 @@ function PeriodMenu({ p, onInvoice, onMarkPaid, onEdit, onReset, onDelete }: { p
         {open && (
           <>
             <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-            <div className="absolute right-0 z-40 mt-1 w-48 overflow-hidden rounded-xl border border-[#ece6f0] bg-white py-1 shadow-lg" onClick={() => setOpen(false)}>
+            <div className="absolute right-0 z-40 mt-1 w-48 overflow-hidden rounded-xl border border-[#e6e1e9] bg-white py-1 shadow-lg" onClick={() => setOpen(false)}>
               {isOpen && <MenuItem icon={<FilePlus2 className="h-4 w-4" />} onClick={onInvoice}>{p.invoice_id ? 'New invoice' : 'Generate invoice'}</MenuItem>}
               {isOpen && <MenuItem icon={<Wallet className="h-4 w-4" />} onClick={onMarkPaid}>Mark paid…</MenuItem>}
               <MenuItem icon={<Pencil className="h-4 w-4" />} onClick={onEdit}>Edit</MenuItem>
@@ -664,7 +672,7 @@ export function MarkPaidDialog({ payment, onClose, onDone }: { payment: Payment 
 function MessagesTab({ data }: { data: Overview }) {
   if (!data.messages.length) return <Card><Empty title="No messages yet">Emails sent and WhatsApp messages prepared from Zen Task show here.</Empty></Card>;
   return (
-    <Card className="divide-y divide-[#f3eef5]">
+    <Card className="divide-y divide-[#efecf1]">
       {data.messages.map((m) => (
         <details key={m.id} className="group px-4 py-3">
           <summary className="flex cursor-pointer list-none items-center gap-3">
@@ -675,7 +683,7 @@ function MessagesTab({ data }: { data: Overview }) {
             </div>
             <Badge tone={m.status === 'failed' ? 'red' : m.status === 'sent' ? 'green' : 'gray'}>{m.status === 'prepared' ? 'opened' : m.status}</Badge>
           </summary>
-          <div className="mt-2 whitespace-pre-wrap rounded-lg bg-[#faf8fb] p-3 text-sm text-ink-soft">{m.body}{m.error && <div className="mt-2 text-red-600">{m.error}</div>}</div>
+          <div className="mt-2 whitespace-pre-wrap rounded-lg bg-[#f5f3f6] p-3 text-sm text-ink-soft">{m.body}{m.error && <div className="mt-2 text-red-600">{m.error}</div>}</div>
         </details>
       ))}
     </Card>

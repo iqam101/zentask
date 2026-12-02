@@ -230,7 +230,7 @@ export default function InvoicePage() {
               <Field label="Discount (amount)"><Input type="number" inputMode="decimal" value={inv.discount || ''} onChange={(e) => set({ discount: Number(e.target.value) || 0 })} disabled={locked} /></Field>
               <Field label="Tax %"><Input type="number" inputMode="decimal" value={inv.tax_percent || ''} onChange={(e) => set({ tax_percent: Number(e.target.value) || 0 })} disabled={locked} /></Field>
             </div>
-            <div className="mt-3 space-y-1 rounded-lg bg-[#faf8fb] p-3 text-sm">
+            <div className="mt-3 space-y-1 rounded-lg bg-[#f5f3f6] p-3 text-sm">
               <Row label="Subtotal" value={money(t.subtotal, inv.currency)} />
               {inv.discount > 0 && <Row label="Discount" value={`− ${money(inv.discount, inv.currency)}`} />}
               {inv.tax_percent > 0 && <Row label="Tax" value={money(t.tax, inv.currency)} />}
@@ -276,7 +276,7 @@ export default function InvoicePage() {
           {!isQuote && (data?.payments.length ?? 0) > 0 && (
             <Card className="p-4">
               <h3 className="mb-2 text-sm font-semibold">Payments received</h3>
-              <ul className="divide-y divide-[#f3eef5]">
+              <ul className="divide-y divide-[#efecf1]">
                 {data!.payments.map((p) => (
                   <li key={p.id} className="flex items-center gap-3 py-2 text-sm">
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -408,7 +408,7 @@ const Row = ({ label, value, bold, className }: { label: string; value: string; 
 
 function LineEditor({ li, onChange, onRemove, disabled, canRemove }: { li: LineItem; onChange: (l: LineItem) => void; onRemove: () => void; disabled?: boolean; canRemove: boolean }) {
   return (
-    <div className="rounded-lg border border-[#ece6f0] p-3">
+    <div className="rounded-lg border border-[#e6e1e9] p-3">
       <div className="flex gap-2">
         <Input placeholder="Item" value={li.name} onChange={(e) => onChange({ ...li, name: e.target.value })} disabled={disabled} className="font-medium" />
         {!disabled && canRemove && (
@@ -451,7 +451,7 @@ function ScaledPage({ children }: { children: ReactNode }) {
     return () => ro.disconnect();
   }, []);
   return (
-    <div ref={outer} className="w-full overflow-hidden rounded-xl border border-[#ece6f0] bg-white shadow-card" style={{ height }}>
+    <div ref={outer} className="w-full overflow-hidden rounded-xl border border-[#e6e1e9] bg-white shadow-card" style={{ height }}>
       <div ref={inner} style={{ width: 794, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
         {children}
       </div>
@@ -481,7 +481,7 @@ function AddItemsDialog({ open, onClose, clientId, existing, onAdd }: { open: bo
       <Tabs className="mb-3" value={tab} onChange={setTab} tabs={[{ value: 'periods', label: `Unpaid periods ${available.length}` }, { value: 'plans', label: 'Support plans' }, { value: 'packages', label: 'Packages' }]} />
       {tab === 'periods' && (
         available.length === 0 ? <p className="py-6 text-center text-sm text-ink-soft">{clientId ? 'No unpaid billing periods that are not already on this invoice.' : 'Choose a client first.'}</p> : (
-          <ul className="divide-y divide-[#f3eef5]">
+          <ul className="divide-y divide-[#efecf1]">
             {available.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-2">
                 <div className="min-w-0 flex-1 text-sm">
@@ -496,7 +496,7 @@ function AddItemsDialog({ open, onClose, clientId, existing, onAdd }: { open: bo
         )
       )}
       {tab === 'plans' && (
-        <ul className="divide-y divide-[#f3eef5]">
+        <ul className="divide-y divide-[#efecf1]">
           {plans.map((p) => (
             <li key={p.id} className="flex items-center gap-3 py-2">
               <div className="min-w-0 flex-1 text-sm font-medium">{p.name}</div>
@@ -508,7 +508,7 @@ function AddItemsDialog({ open, onClose, clientId, existing, onAdd }: { open: bo
       )}
       {tab === 'packages' && (
         packages.length === 0 ? <p className="py-6 text-center text-sm text-ink-soft">No packages yet. Add them under Company → Packages.</p> : (
-          <ul className="divide-y divide-[#f3eef5]">
+          <ul className="divide-y divide-[#efecf1]">
             {packages.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-2">
                 <div className="min-w-0 flex-1 text-sm"><div className="font-medium">{p.name}</div>{p.category && <div className="text-xs text-ink-faint">{p.category}</div>}</div>

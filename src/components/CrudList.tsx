@@ -187,7 +187,7 @@ export function CrudList<T extends { id: string }>({
           <Card className="hidden md:block overflow-hidden">
             <div className="scroll-x">
               <table className="w-full text-sm">
-                <thead className="bg-[#faf8fb] text-left text-xs uppercase tracking-wide text-ink-faint">
+                <thead className="bg-[#f5f3f6] text-left text-xs uppercase tracking-wide text-ink-faint">
                   <tr>
                     {columns.map((c) => (
                       <th key={c.label} className={cx('px-4 py-2.5 font-medium', c.align === 'right' && 'text-right')}>
@@ -197,7 +197,7 @@ export function CrudList<T extends { id: string }>({
                     <th className="w-24" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f3eef5]">
+                <tbody className="divide-y divide-[#efecf1]">
                   {shown.map((row) => (
                     <tr key={row.id} className="hover:bg-[#fcfbfd]">
                       {columns.map((c) => (

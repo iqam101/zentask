@@ -34,6 +34,9 @@
     "CRM_URL": "https://zenthoz-crm.zenthoztechnologies.workers.dev/#/dashboard"
   },
 
+  // Every day at 00:30 UTC (06:00 Sri Lanka): create recurring dues and the new month's draft invoices.
+  "triggers": { "crons": ["30 0 * * *"] },
+
   "workers_dev": true,
   "observability": { "enabled": true }
 }

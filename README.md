@@ -16,11 +16,12 @@ Browser ──> Worker "zentask" (wrangler.jsonc)
 
 | Area | What it does |
 | --- | --- |
-| **Dashboard** | Cash balance, this month in/out, unpaid invoices, overdue and upcoming client payments, tasks this week, recent receipts, client posts. |
+| **Dashboard** | V1 layout: greeting + clock + daily quote, live rates in LKR and world clocks (Settings → Dashboard), **Reminders** (invoices ready to send, contract reminder dates, company bills, overdue clients), upcoming client payments with WhatsApp reminder / call / mark paid. Cash balance, this month in/out, unpaid invoices, overdue and upcoming client payments, tasks this week, recent receipts, client posts. |
 | **Clients** | Profile, businesses, contracts, **payment history per client** (tick months → one combined invoice, or *Invoice* on a single month), mark paid, reminders, tasks, notes & links, post schedule, message history, assigned Stripe links. |
 | **CRM** | Opens the Zenthoz CRM (`CRM_URL` in `wrangler.jsonc`). Replaces the old Leads tab. |
 | **Accounts** | **Ledger** (the Zenthoz-tab ledger: monthly B/F, running balance, owner loans, client credits, CSV), **Invoices & quotations**, **Receivables** (create monthly dues for all contracts), **Stripe links**, company bills, payroll. |
 | **Invoices** | Edit + live A4 preview with Zenthoz header/footer, bank details and Stripe link; PDF download; email from accounts@zenthoz.com with preview and PDF attached; WhatsApp message preview → open in WhatsApp. |
+| **Recurring billing** | Contracts marked *Recurring* get their next billing period automatically; *Monthly invoice* (on for social media) also prepares a draft invoice for each new month. A daily cron (06:00 Sri Lanka) does this; *Create this month's dues* runs it on demand. |
 | **Part payments** | *Record payment → Part payment*: enter what the client paid. The amount is spread over the invoice lines in order, the matching months are marked paid/part-paid, a ledger income row is added, and a **balance invoice** is drafted for what's left with a note of what was received and when. The original is closed as "Balance moved". Undo works by deleting the balance invoice and then the payment. |
 | **Tasks / Team / Company** | Tasks (internal and per client), employees and projects, quick notepads, links, service packages, reviews, goals, company documents. |
 | **Settings** | Change your name / email / password, add or reset admins, branding & bank details, invoice numbering, email sender. |
@@ -129,4 +130,12 @@ src/pages/           Dashboard, Clients, ClientDetail, Accounts, InvoicePage, Ta
 src/components/      UI kit, Ledger, InvoiceDocument (A4), Email/WhatsApp dialogs, RecordPayment
 scripts/             import-v1.mjs (V1 → v2 data), hash-password.mjs
 public/brand/        Zenthoz header, footer, logo, icon
+```
+
+## Updating
+
+After pulling changes that add a file in `migrations/`, apply it to the live database (signed in to Iqam's account):
+
+```bash
+npm run db:migrate:remote
 ```

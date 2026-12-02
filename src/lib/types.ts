@@ -41,6 +41,9 @@ export interface Contract {
   billing_start_date?: string | null;
   billing_day?: number | null;
   website_url?: string | null;
+  reminder_date?: string | null;
+  auto_bill?: number;
+  auto_invoice?: number;
 }
 
 export interface Payment {
@@ -179,6 +182,12 @@ export interface AppSettings {
   bank: Bank;
   invoice: InvoiceSettings;
   email: EmailSettings;
+  dashboard?: DashboardSettings;
+}
+
+export interface DashboardSettings {
+  currencies?: string[]; // shown as "1 USD = … LKR"
+  clocks?: string[]; // IANA time zones, e.g. Asia/Dubai
 }
 
 export const STRIPE_CATEGORIES = [

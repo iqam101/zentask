@@ -11,7 +11,7 @@ export default function Company() {
   const [tab, setTab] = useState<Tab>('notes');
   return (
     <div>
-      <PageHeader title="Company" subtitle="Zenthoz notes, links, service packages, reviews, goals and documents" />
+      <PageHeader title="Zenthoz" subtitle="Company notes, links, service packages, reviews, goals and documents" />
       <Tabs<Tab>
         className="mb-4"
         value={tab}

@@ -88,7 +88,7 @@ function Invoices() {
       {rows.length === 0 ? (
         <Card><Empty title="No invoices here" /></Card>
       ) : (
-        <Card className="divide-y divide-[#f3eef5]">
+        <Card className="divide-y divide-[#efecf1]">
           {rows.map((i) => (
             <Link key={i.id} to={`/accounts/invoices/${i.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-[#fcfbfd]">
               <FileText className={cx('h-5 w-5 shrink-0', i.doc_type === 'quotation' ? 'text-sky-600' : 'text-brand-600')} />
@@ -164,8 +164,8 @@ function Receivables() {
 
   const generate = () =>
     run(async () => {
-      const r = await api<{ created: number }>('/payments/generate', { body: { through_month: month } });
-      toast(r.created ? `${r.created} billing periods created` : 'Already up to date');
+      const r = await api<{ created: number; invoices: number }>('/payments/generate', { body: { through_month: month } });
+      toast(r.created || r.invoices ? `${r.created} billing periods created${r.invoices ? `, ${r.invoices} invoice${r.invoices === 1 ? '' : 's'} prepared` : ''}` : 'Already up to date');
       reload();
     });
 
@@ -208,7 +208,7 @@ function Receivables() {
             const open = g.rows.filter((r) => ['pending', 'overdue', 'partial'].includes(r.status));
             return (
               <Card key={g.client_id} className="overflow-hidden">
-                <div className="flex flex-wrap items-center gap-2 border-b border-[#f3eef5] bg-[#faf8fb] px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 border-b border-[#efecf1] bg-[#f5f3f6] px-4 py-2.5">
                   <Link to={`/clients/${g.client_id}?tab=payments`} className="mr-auto font-medium hover:text-brand-700">{g.client}</Link>
                   <span className="text-sm tabular text-ink-soft">{money(g.rows.reduce((s, p) => s + (p.status === 'paid' ? p.amount : p.amount - (p.amount_paid || 0)), 0))}</span>
                   {open.length > 0 && (
@@ -217,7 +217,7 @@ function Receivables() {
                     </Button>
                   )}
                 </div>
-                <div className="divide-y divide-[#f3eef5]">
+                <div className="divide-y divide-[#efecf1]">
                   {g.rows.map((p) => {
                     const isOpen = ['pending', 'overdue', 'partial'].includes(p.status);
                     return (

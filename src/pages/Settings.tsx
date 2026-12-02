@@ -8,7 +8,7 @@ import { saveSetting, useSettings } from '@/lib/settings';
 import type { AppSettings } from '@/lib/types';
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, Tabs, Textarea, Toggle, useAction } from '@/components/ui';
 
-type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email';
+type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email' | 'dashboard';
 
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
@@ -26,6 +26,7 @@ export default function SettingsPage() {
           { value: 'branding', label: 'Branding & bank' },
           { value: 'invoice', label: 'Invoices' },
           { value: 'email', label: 'Email' },
+          { value: 'dashboard', label: 'Dashboard' },
         ]}
       />
       {tab === 'account' && <Account />}
@@ -33,6 +34,7 @@ export default function SettingsPage() {
       {tab === 'branding' && <BrandingSettings />}
       {tab === 'invoice' && <InvoiceSettingsForm />}
       {tab === 'email' && <EmailSettingsForm />}
+      {tab === 'dashboard' && <DashboardSettingsForm />}
     </div>
   );
 }
@@ -101,7 +103,7 @@ function Admins() {
         <p className="text-sm text-ink-soft">Admins can see and change everything, and can reset each other's login.</p>
         <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ name: '', email: '', password: '' })}>Add admin</Button>
       </div>
-      <Card className="divide-y divide-[#f3eef5]">
+      <Card className="divide-y divide-[#efecf1]">
         {rows.map((r) => (
           <div key={r.id} className="flex items-center gap-3 px-4 py-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-800">{r.name[0]?.toUpperCase()}</div>
@@ -165,7 +167,7 @@ function BrandingSettings() {
           {f('company_email', 'Email')}
           {f('company_phone', 'Phone')}
           {f('company_website', 'Website')}
-          <Field label="Brand colour"><div className="flex gap-2"><input type="color" value={b.primary_color || '#66106f'} onChange={(e) => setB({ ...b, primary_color: e.target.value })} className="h-10 w-12 rounded border border-[#ddd4e3]" /><Input value={b.primary_color ?? ''} onChange={(e) => setB({ ...b, primary_color: e.target.value })} /></div></Field>
+          <Field label="Brand colour"><div className="flex gap-2"><input type="color" value={b.primary_color || '#66106f'} onChange={(e) => setB({ ...b, primary_color: e.target.value })} className="h-10 w-12 rounded border border-[#e2dce7]" /><Input value={b.primary_color ?? ''} onChange={(e) => setB({ ...b, primary_color: e.target.value })} /></div></Field>
           {f('company_address', 'Address', { area: true })}
         </div>
       </Card>
@@ -238,9 +240,46 @@ function EmailSettingsForm() {
       </Card>
       <Card className="p-4 text-sm text-ink-soft">
         Emails are sent by Cloudflare Email Service. Before the first send, zenthoz.com must be onboarded:
-        <code className="mt-2 block rounded bg-[#faf8fb] p-2 text-xs">npx wrangler email sending enable zenthoz.com</code>
+        <code className="mt-2 block rounded bg-[#f5f3f6] p-2 text-xs">npx wrangler email sending enable zenthoz.com</code>
         If zenthoz.com's DNS is not on Cloudflare yet, move it there first (keep the Hostinger MX records so the accounts@ mailbox keeps receiving).
       </Card>
     </div>
+  );
+}
+
+function DashboardSettingsForm() {
+  const settings = useSettings();
+  const [currencies, setCurrencies] = useState('');
+  const [clocks, setClocks] = useState('');
+  const { busy, run } = useAction();
+  useEffect(() => {
+    if (!settings) return;
+    setCurrencies((settings.dashboard?.currencies ?? ['USD', 'GBP', 'AED', 'EUR']).join(', '));
+    setClocks((settings.dashboard?.clocks ?? ['America/Los_Angeles', 'Asia/Dubai', 'Europe/London', 'Europe/Berlin']).join(', '));
+  }, [settings]);
+  if (!settings) return <Spinner />;
+  const list = (s: string) => s.split(/[s,]+/).map((x) => x.trim()).filter(Boolean);
+  const save = () =>
+    run(async () => {
+      const zones = list(clocks);
+      for (const z of zones) {
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: z });
+        } catch {
+          throw new Error(`"${z}" is not a time zone. Use names like Asia/Dubai or Europe/London.`);
+        }
+      }
+      await saveSetting('dashboard', { currencies: list(currencies).map((c) => c.toUpperCase()), clocks: zones });
+    }, 'Dashboard updated');
+  return (
+    <Card className="max-w-2xl space-y-4 p-4">
+      <Field label="Live rates — currencies" hint="Currency codes, shown as 1 USD = … LKR. Example: USD, GBP, AED, EUR">
+        <Input value={currencies} onChange={(e) => setCurrencies(e.target.value)} />
+      </Field>
+      <Field label="World clocks — time zones" hint="Example: America/Los_Angeles, Asia/Dubai, Europe/London, Europe/Berlin. Leave empty to hide.">
+        <Input value={clocks} onChange={(e) => setClocks(e.target.value)} />
+      </Field>
+      <Button loading={busy} onClick={save}>Save</Button>
+    </Card>
   );
 }

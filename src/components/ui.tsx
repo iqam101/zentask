@@ -8,7 +8,7 @@ export const cx = (...c: (string | number | false | null | undefined)[]) => c.fi
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
 const variants: Record<Variant, string> = {
   primary: 'bg-brand-700 text-white hover:bg-brand-800 active:bg-brand-900 shadow-sm',
-  secondary: 'bg-white text-ink border border-[#ddd4e3] hover:bg-brand-50',
+  secondary: 'bg-white text-ink border border-[#e2dce7] hover:bg-brand-50',
   ghost: 'text-ink-soft hover:bg-brand-50 hover:text-ink',
   danger: 'bg-white text-red-600 border border-red-200 hover:bg-red-50',
   success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
@@ -169,7 +169,7 @@ export const Spinner = ({ label = 'Loading…' }: { label?: string }) => (
 export function Tabs<T extends string>({ tabs, value, onChange, className }: { tabs: { value: T; label: ReactNode }[]; value: T; onChange: (v: T) => void; className?: string }) {
   return (
     <div className={cx('scroll-x -mx-4 px-4 md:mx-0 md:px-0', className)}>
-      <div className="inline-flex gap-1 rounded-xl bg-white p-1 border border-[#ece6f0]">
+      <div className="inline-flex gap-1 rounded-xl bg-white p-1 border border-[#e6e1e9]">
         {tabs.map((t) => (
           <button
             key={t.value}
@@ -229,14 +229,14 @@ export function Modal({
           size === 'xl' && 'sm:max-w-5xl',
         )}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-[#f0ebf3] px-4 py-3">
+        <div className="flex items-center justify-between gap-3 border-b border-[#efecf1] px-4 py-3">
           <h3 className="text-base font-semibold text-ink">{title}</h3>
           <button onClick={onClose} className="rounded-lg p-1.5 text-ink-faint hover:bg-brand-50 hover:text-ink" aria-label="Close">
             <X className="h-5 w-5" />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-[#f0ebf3] px-4 py-3 safe-bottom">{footer}</div>}
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-[#efecf1] px-4 py-3 safe-bottom">{footer}</div>}
       </div>
     </div>,
     document.body,

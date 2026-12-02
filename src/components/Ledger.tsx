@@ -148,7 +148,7 @@ export function Ledger() {
       {/* Desktop table */}
       <Card className="hidden overflow-hidden md:block">
         <table className="w-full text-sm">
-          <thead className="bg-[#faf8fb] text-left text-xs uppercase tracking-wide text-ink-faint">
+          <thead className="bg-[#f5f3f6] text-left text-xs uppercase tracking-wide text-ink-faint">
             <tr>
               <th className="px-4 py-2.5 font-medium">Date</th>
               <th className="px-4 py-2.5 font-medium">Description</th>
@@ -158,7 +158,7 @@ export function Ledger() {
               <th className="w-20" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#f3eef5]">
+          <tbody className="divide-y divide-[#efecf1]">
             <tr className="bg-brand-50/60 font-medium">
               <td className="px-4 py-2.5 whitespace-nowrap">{fmtDate(`${month}-01`, 'day')}</td>
               <td className="px-4 py-2.5">Balance brought forward <Badge tone="brand" className="ml-1">B/F</Badge></td>
@@ -186,7 +186,7 @@ export function Ledger() {
               </tr>
             ))}
           </tbody>
-          <tfoot className="bg-[#faf8fb] text-sm font-semibold">
+          <tfoot className="bg-[#f5f3f6] text-sm font-semibold">
             <tr>
               <td className="px-4 py-2.5" colSpan={2}>Totals for {monthLabel}</td>
               <td className="px-4 py-2.5 text-right tabular text-emerald-700">{num(income)}</td>
@@ -224,7 +224,7 @@ export function Ledger() {
         <Card className="p-4">
           <p className="mb-2 text-sm font-semibold">Owner loans — all time</p>
           {loans.length === 0 ? <p className="text-sm text-ink-soft">Nothing recorded.</p> : (
-            <div className="divide-y divide-[#f3eef5]">
+            <div className="divide-y divide-[#efecf1]">
               {loans.map((l) => (
                 <div key={l.id} className="flex items-center gap-2 py-1.5 text-sm">
                   <span className="min-w-0 flex-1 truncate">{l.owner_name}{l.reason && <span className="text-ink-faint"> — {l.reason}</span>}<span className="text-xs text-ink-faint"> · {fmtDate(l.month_start)}</span></span>
@@ -242,7 +242,7 @@ export function Ledger() {
             <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setCreditEdit({ month_start: `${month}-01` })}>Add</Button>
           </div>
           {monthCredits.length === 0 ? <p className="text-sm text-ink-soft">Nothing recorded.</p> : (
-            <div className="divide-y divide-[#f3eef5]">
+            <div className="divide-y divide-[#efecf1]">
               {monthCredits.map((c) => (
                 <div key={c.id} className="flex items-center gap-2 py-1.5 text-sm">
                   <span className="min-w-0 flex-1 truncate">{c.client_name}{c.reason && <span className="text-ink-faint"> — {c.reason}</span>}</span>

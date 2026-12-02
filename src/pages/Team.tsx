@@ -10,7 +10,7 @@ export default function Team() {
   const [tab, setTab] = useState<Tab>('people');
   return (
     <div>
-      <PageHeader title="Team" subtitle="Employees, interns and their projects. Salary payments live in Accounts → Payroll." />
+      <PageHeader title="Employees" subtitle="Employees, interns and their projects. Salary payments live in Accounts → Payroll." />
       <Tabs<Tab> className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'people', label: 'People' }, { value: 'projects', label: 'Projects' }]} />
       {tab === 'people' && (
         <CrudList

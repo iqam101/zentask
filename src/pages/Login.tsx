@@ -24,7 +24,7 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-brand-50 to-[#f7f5f9] px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-brand-50 to-[#ffffff] px-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
           <img src="/brand/icon.png" alt="Zenthoz" className="h-14 w-14 rounded-xl shadow-sm" />

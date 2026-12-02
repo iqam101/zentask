@@ -84,7 +84,7 @@ export function RecordPaymentDialog({
             <button
               key={m}
               onClick={() => setMode(m)}
-              className={`rounded-xl border px-3 py-3 text-left text-sm transition ${mode === m ? 'border-brand-600 bg-brand-50 ring-2 ring-brand-200' : 'border-[#ddd4e3] hover:bg-brand-50'}`}
+              className={`rounded-xl border px-3 py-3 text-left text-sm transition ${mode === m ? 'border-brand-600 bg-brand-50 ring-2 ring-brand-200' : 'border-[#e2dce7] hover:bg-brand-50'}`}
             >
               <div className="font-semibold">{m === 'full' ? 'Paid in full' : 'Part payment'}</div>
               <div className="text-xs text-ink-soft">{m === 'full' ? money(due, invoice.currency) : 'Client pays the rest later'}</div>

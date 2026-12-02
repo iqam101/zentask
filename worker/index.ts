@@ -10,7 +10,9 @@ import {
   deleteInvoicePayment,
   generateDues,
   markPeriodPaid,
+  prepareMonthlyInvoices,
   recordPayment,
+  runMonthlyBilling,
   saveInvoice,
   syncPaymentRows,
 } from './billing';
@@ -142,7 +144,7 @@ app.get('/settings', async (c) => {
 
 app.put('/settings/:key', async (c) => {
   const key = c.req.param('key');
-  if (!['branding', 'bank', 'invoice', 'email'].includes(key)) throw new HttpError(404, 'Unknown setting');
+  if (!['branding', 'bank', 'invoice', 'email', 'dashboard'].includes(key)) throw new HttpError(404, 'Unknown setting');
   const value = await c.req.json();
   await c.env.DB.prepare(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -160,21 +162,29 @@ app.get('/dashboard', async (c) => {
   const in14 = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10);
   const in7 = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
   await db.prepare(`UPDATE payments SET status = 'overdue' WHERE status = 'pending' AND due_date < ?`).bind(t).run();
-  const [clients, outstanding, dues, overdue, upcoming, ledgerAll, ledgerMonth, tasks, posts, received] = await db.batch([
+  const in30 = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
+  const [clients, outstanding, dues, overdue, upcoming, ledgerAll, ledgerMonth, tasks, posts, received, drafts, contractReminders, bills] = await db.batch([
     db.prepare(`SELECT client_status, client_type, COUNT(*) AS n FROM clients GROUP BY client_status, client_type`),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total - amount_paid),0) AS amount FROM invoices WHERE doc_type='invoice' AND status IN ('draft','sent','partial')`),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount - amount_paid),0) AS amount FROM payments WHERE status IN ('pending','overdue','partial') AND due_date <= date(?, '+1 month', '-1 day')`).bind(monthStart),
-    db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name
+    db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
-                WHERE p.status IN ('overdue','partial') ORDER BY p.due_date LIMIT 10`),
-    db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name
+                WHERE p.status IN ('overdue','partial') ORDER BY p.due_date LIMIT 20`),
+    db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
-                WHERE p.status = 'pending' AND p.due_date BETWEEN ? AND ? ORDER BY p.due_date LIMIT 10`).bind(t, in14),
+                WHERE p.status = 'pending' AND p.due_date BETWEEN ? AND ? ORDER BY p.due_date LIMIT 20`).bind(t, in30),
     db.prepare(`SELECT entry_date, income, expense, is_bbf FROM company_ledger ORDER BY entry_date, is_bbf DESC, created_at`),
     db.prepare(`SELECT COALESCE(SUM(CASE WHEN is_bbf=0 THEN income ELSE 0 END),0) AS income, COALESCE(SUM(expense),0) AS expense FROM company_ledger WHERE entry_date >= ?`).bind(monthStart),
     db.prepare(`SELECT t.*, cl.client_name FROM tasks t LEFT JOIN clients cl ON cl.id = t.client_id WHERE t.is_completed = 0 AND (t.due_date IS NULL OR t.due_date <= ?) ORDER BY t.due_date IS NULL, t.due_date LIMIT 10`).bind(in7),
     db.prepare(`SELECT p.*, cl.client_name, cl.business_name FROM client_post_dates p JOIN clients cl ON cl.id = p.client_id WHERE p.post_date BETWEEN ? AND ? ORDER BY p.post_date LIMIT 10`).bind(t, in7),
     db.prepare(`SELECT ip.*, i.invoice_number, cl.client_name, cl.business_name FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id LEFT JOIN clients cl ON cl.id = ip.client_id ORDER BY ip.paid_date DESC, ip.created_at DESC LIMIT 6`),
+    // Reminders: invoices prepared but not sent yet, contract reminder dates, company bills coming due
+    db.prepare(`SELECT i.id, i.invoice_number, i.title, i.total, i.due_date, i.created_by, cl.client_name, cl.business_name FROM invoices i LEFT JOIN clients cl ON cl.id = i.client_id
+                WHERE i.doc_type = 'invoice' AND i.status = 'draft' ORDER BY i.invoice_date DESC LIMIT 10`),
+    db.prepare(`SELECT c.id, c.contract_type, c.reminder_date, c.notes, cl.id AS client_id, cl.client_name, cl.business_name FROM contracts c JOIN clients cl ON cl.id = c.client_id
+                WHERE c.reminder_date IS NOT NULL AND c.reminder_date BETWEEN ? AND ? ORDER BY c.reminder_date LIMIT 10`).bind(weekAgo, in14),
+    db.prepare(`SELECT id, name, amount, currency, due_date, frequency, category FROM company_expenses WHERE is_paid = 0 AND due_date IS NOT NULL AND due_date <= ? ORDER BY due_date LIMIT 10`).bind(in30),
   ]);
   let balance = 0;
   for (const r of ledgerAll.results as { income: number; expense: number; is_bbf: number }[]) {
@@ -190,6 +200,9 @@ app.get('/dashboard', async (c) => {
     tasks: tasks.results,
     posts: posts.results,
     received: received.results,
+    drafts: drafts.results,
+    reminders: contractReminders.results,
+    bills: bills.results,
   });
 });
 
@@ -244,7 +257,10 @@ app.get('/receivables', async (c) => {
 app.post('/payments/generate', async (c) => {
   const { through_month } = await c.req.json<{ through_month?: string }>();
   const month = /^\d{4}-\d{2}$/.test(through_month ?? '') ? through_month! : today().slice(0, 7);
-  return c.json({ created: await generateDues(c.env, month) });
+  const created = await generateDues(c.env, month);
+  // Draft invoices for social-media style contracts ("Prepare invoice each month"), for the current month only.
+  const invoices = month >= today().slice(0, 7) ? await prepareMonthlyInvoices(c.env, today().slice(0, 7)) : 0;
+  return c.json({ created, invoices });
 });
 
 app.post('/payments/:id/mark-paid', async (c) => {
@@ -327,4 +343,13 @@ app.all('*', (c) => c.json({ error: 'Not found' }, 404));
 
 export default {
   fetch: app.fetch,
+  // Daily (see "triggers" in wrangler.jsonc): create recurring dues and the new month's draft invoices.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(
+      runMonthlyBilling(env).then(
+        (r) => console.log('monthly billing', r),
+        (e) => console.error('monthly billing failed', e),
+      ),
+    );
+  },
 } satisfies ExportedHandler<AppEnv['Bindings']>;

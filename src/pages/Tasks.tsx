@@ -76,7 +76,7 @@ export default function Tasks() {
 
   return (
     <div>
-      <PageHeader title="Tasks" subtitle={`${openCount} open · ${lateCount} due today or late`} actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ priority: 'medium' })}>New task</Button>} />
+      <PageHeader title="Client Tasks" subtitle={`${openCount} open · ${lateCount} due today or late`} actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ priority: 'medium' })}>New task</Button>} />
       <div className="mb-3 flex flex-col gap-3 md:flex-row md:items-center">
         <Tabs<Filter> value={filter} onChange={setFilter} tabs={[{ value: 'open', label: 'Open' }, { value: 'today', label: 'Due / late' }, { value: 'done', label: 'Done' }, { value: 'all', label: 'All' }]} />
         <Select className="md:ml-auto md:w-60" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} placeholder="All tasks" options={[{ value: '__none', label: 'Internal (no client)' }, ...clients.map((c) => ({ value: c.id, label: clientLabel(c) }))]} />
@@ -90,7 +90,7 @@ export default function Tasks() {
       {!tasks ? <Spinner /> : shown.length === 0 ? (
         <Card><Empty title={filter === 'done' ? 'Nothing completed yet' : 'All clear'} /></Card>
       ) : (
-        <Card className="divide-y divide-[#f3eef5]">
+        <Card className="divide-y divide-[#efecf1]">
           {shown.map((t) => {
             const d = t.due_date ? daysUntil(t.due_date) : null;
             return (

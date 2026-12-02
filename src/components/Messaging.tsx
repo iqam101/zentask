@@ -108,8 +108,8 @@ export function EmailDialog({
             <dt className="text-ink-faint">Subject</dt><dd className="font-medium">{draft.subject}</dd>
             {attach && getAttachment && (<><dt className="text-ink-faint">Attached</dt><dd className="inline-flex items-center gap-1"><Paperclip className="h-3.5 w-3.5" />{attachmentName}</dd></>)}
           </dl>
-          <div className="rounded-xl border border-[#ece6f0] bg-[#f5f3f7] p-3">
-            <div className="overflow-hidden rounded-lg border border-[#ece6f0] bg-white">
+          <div className="rounded-xl border border-[#e6e1e9] bg-[#f5f3f7] p-3">
+            <div className="overflow-hidden rounded-lg border border-[#e6e1e9] bg-white">
               <div className="h-1.5" style={{ background: settings?.branding.primary_color || '#66106f' }} />
               <div className="whitespace-pre-wrap break-words px-4 py-4 text-sm leading-relaxed">{draft.body}</div>
             </div>

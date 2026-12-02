@@ -4,16 +4,22 @@ export default {
   theme: {
     extend: {
       colors: {
+        // V1 (Lovable) palette: primary hsl(270 50% 40%) = 700, accent hsl(270 70% 55%) = 500
         brand: {
-          50: '#faf5fb', 100: '#f4e8f7', 200: '#e9d2ef', 300: '#d7acdf', 400: '#c06fd0',
-          500: '#a347b8', 600: '#86309b', 700: '#66106f', 800: '#55105c', 900: '#3e0b44',
+          50: '#f6f1fc', 100: '#ede3f9', 200: '#dcc8f3', 300: '#c19fea', 400: '#a56ee3',
+          500: '#8c3cdd', 600: '#7a2fc6', 700: '#663399', 800: '#552a80', 900: '#3f1f60',
         },
-        ink: { DEFAULT: '#1d1624', soft: '#5b5163', faint: '#8d8494' },
+        ink: { DEFAULT: '#271b32', soft: '#73677e', faint: '#9a90a3' },
+        sidebar: '#faf9fb',
       },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        sans: ['"Plus Jakarta Sans"', 'Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
       },
-      boxShadow: { card: '0 1px 2px rgba(29,22,36,.04), 0 1px 3px rgba(29,22,36,.06)' },
+      boxShadow: {
+        card: '0 2px 8px -2px rgba(39,27,50,.08)',
+        medium: '0 4px 16px -4px rgba(39,27,50,.12)',
+        glow: '0 0 24px rgba(140,60,221,.25)',
+      },
     },
   },
   plugins: [],

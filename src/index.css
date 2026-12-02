@@ -5,8 +5,7 @@
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
   body {
-    @apply bg-[#f7f5f9] text-ink antialiased;
-    font-feature-settings: 'cv11', 'ss01';
+    @apply bg-white text-ink antialiased;
   }
   input, select, textarea, button { font: inherit; }
   /* iOS zooms inputs under 16px; keep 16px on phones */
@@ -16,9 +15,17 @@
 }
 
 @layer components {
-  .card { @apply bg-white rounded-xl border border-[#ece6f0] shadow-card; }
+  .card { @apply bg-white rounded-xl border border-[#e6e1e9] shadow-card; }
+  /* V1 look */
+  .text-gradient {
+    background: linear-gradient(135deg, #8c3cdd, rgba(140, 60, 221, 0.7));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .tile { @apply rounded-lg border border-[#e6e1e9] bg-[#f5f3f6]/60; }
   .input {
-    @apply w-full rounded-lg border border-[#ddd4e3] bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-faint
+    @apply w-full rounded-lg border border-[#e2dce7] bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-faint
       focus:outline-none focus:ring-2 focus:ring-brand-300 focus:border-brand-500 disabled:bg-gray-50;
   }
   .label { @apply block text-xs font-medium text-ink-soft mb-1; }

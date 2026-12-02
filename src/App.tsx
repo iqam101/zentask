@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './lib/auth';
-import { Layout } from './components/Layout';
+import { Layout, PageBody } from './components/Layout';
 import { Spinner } from './components/ui';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -21,14 +21,14 @@ export default function App() {
     <Layout>
       <Routes>
         <Route path="/" element={<Dashboard />} />
-        <Route path="/clients" element={<Clients />} />
-        <Route path="/clients/:id" element={<ClientDetail />} />
-        <Route path="/accounts" element={<Accounts />} />
-        <Route path="/accounts/invoices/:id" element={<InvoicePage />} />
-        <Route path="/tasks" element={<Tasks />} />
-        <Route path="/team" element={<Team />} />
-        <Route path="/company" element={<Company />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/clients" element={<PageBody><Clients /></PageBody>} />
+        <Route path="/clients/:id" element={<PageBody><ClientDetail /></PageBody>} />
+        <Route path="/accounts" element={<PageBody><Accounts /></PageBody>} />
+        <Route path="/accounts/invoices/:id" element={<PageBody><InvoicePage /></PageBody>} />
+        <Route path="/tasks" element={<PageBody><Tasks /></PageBody>} />
+        <Route path="/team" element={<PageBody><Team /></PageBody>} />
+        <Route path="/company" element={<PageBody><Company /></PageBody>} />
+        <Route path="/settings" element={<PageBody><SettingsPage /></PageBody>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

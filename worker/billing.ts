@@ -363,7 +363,7 @@ function addMonths(ymd: string, months: number) {
 /** Create the missing billing periods for active recurring contracts up to and including `throughMonth` (YYYY-MM). */
 export async function generateDues(env: Env, throughMonth: string) {
   const contracts = await env.DB.prepare(
-    `SELECT * FROM contracts WHERE is_active = 1 AND COALESCE(payment_amount,0) > 0 AND billing_frequency != 'one_time'`,
+    `SELECT * FROM contracts WHERE is_active = 1 AND auto_bill = 1 AND COALESCE(payment_amount,0) > 0 AND billing_frequency NOT IN ('one_time', '')`,
   ).all<{ id: string; contract_date: string; billing_start_date: string | null; billing_day: number | null; billing_frequency: string; payment_amount: number; expiry_date: string | null; is_ongoing: number }>();
   const endOfThrough = addMonths(`${throughMonth}-01`, 1);
   const currentMonth = today().slice(0, 7) + '-01';
@@ -440,4 +440,106 @@ export async function markPeriodPaid(env: Env, id: string, input: { paid_date?: 
     });
   }
   return { status };
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthLabel = (ymd: string) => `${MONTH_NAMES[Number(ymd.slice(5, 7)) - 1]} ${ymd.slice(0, 4)}`;
+const fmtLKR = (n: number) => `LKR ${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+const addDays = (ymd: string, days: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
+
+async function setting<T>(env: Env, key: string): Promise<T> {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>();
+  return (row ? JSON.parse(row.value) : {}) as T;
+}
+
+/**
+ * Prepare one draft invoice per client for the month's billing periods of contracts marked
+ * "auto_invoice" (social media retainers). Periods already on an invoice are skipped, so this is
+ * safe to run every day.
+ */
+export async function prepareMonthlyInvoices(env: Env, month = today().slice(0, 7)) {
+  const periods = await env.DB.prepare(
+    `SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, c.contract_type, c.client_id
+     FROM payments p JOIN contracts c ON c.id = p.contract_id
+     WHERE c.is_active = 1 AND c.auto_invoice = 1 AND p.invoice_id IS NULL
+       AND p.status IN ('pending', 'overdue', 'partial')
+       AND substr(COALESCE(p.payment_month, p.due_date), 1, 7) = ?
+     ORDER BY c.client_id, p.due_date`,
+  )
+    .bind(month)
+    .all<{ id: string; amount: number; amount_paid: number; due_date: string; payment_month: string | null; contract_type: string; client_id: string }>();
+  if (!periods.results.length) return 0;
+
+  const inv = await setting<{ default_due_days?: number; currency?: string; thank_you_note?: string; terms?: string }>(env, 'invoice');
+  const bank = await setting<Record<string, string>>(env, 'bank');
+  const bankText = [
+    bank.bank && `Bank: ${bank.bank}`,
+    bank.account_name && `Account Name: ${bank.account_name}`,
+    bank.account_number && `Account Number: ${bank.account_number}`,
+    bank.branch && `Branch: ${bank.branch}`,
+    bank.swift && `SWIFT: ${bank.swift}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const byClient = new Map<string, typeof periods.results>();
+  for (const p of periods.results) byClient.set(p.client_id, [...(byClient.get(p.client_id) ?? []), p]);
+
+  const system = { id: 'system', email: '', name: 'Monthly billing', role: 'admin' } as SessionUser;
+  let created = 0;
+  for (const [clientId, rows] of byClient) {
+    const client = await getRow<Record<string, string | null>>(env, 'clients', clientId);
+    if (!client) continue;
+    const link = await env.DB.prepare(
+      `SELECT COALESCE(csl.custom_url, sl.url) AS url FROM client_stripe_links csl JOIN stripe_links sl ON sl.id = csl.stripe_link_id
+       WHERE csl.client_id = ? AND COALESCE(csl.custom_url, sl.url) IS NOT NULL ORDER BY sl.sort_order LIMIT 1`,
+    )
+      .bind(clientId)
+      .first<{ url: string }>();
+    const items = rows.map((p) => {
+      const remaining = Math.max(0, p.amount - (p.amount_paid || 0));
+      return {
+        id: uid('li_'),
+        name: p.contract_type,
+        description: `${p.contract_type} — ${monthLabel(p.payment_month || p.due_date)}${remaining < p.amount ? ` (balance of ${fmtLKR(p.amount)})` : ''}`,
+        quantity: 1,
+        unit_price: remaining,
+        payment_id: p.id,
+      };
+    });
+    const due = rows.map((p) => p.due_date).sort().pop()!;
+    await createInvoice(env, system, {
+      doc_type: 'invoice',
+      client_id: clientId,
+      title: `Invoice — ${monthLabel(`${month}-01`)}`,
+      invoice_date: today(),
+      due_date: due < today() ? addDays(today(), Number(inv.default_due_days) || 7) : due,
+      client_snapshot: {
+        client_name: client.client_name ?? '',
+        business_name: client.business_name ?? '',
+        business_address: client.business_address ?? '',
+        email: client.email ?? '',
+        phone_number: client.phone_whatsapp || client.phone_number || '',
+      },
+      line_items: items,
+      discount: 0,
+      tax_percent: 0,
+      currency: inv.currency || 'LKR',
+      payment_details: bankText,
+      thank_you_note: inv.thank_you_note || 'Thank you for your business!',
+      notes: inv.terms || '',
+      stripe_link_url: link?.url ?? null,
+      show_director_signature: 1,
+    } as unknown as Partial<Invoice>);
+    created++;
+  }
+  return created;
+}
+
+/** Daily job: create the month's recurring dues, then the month's draft invoices. */
+export async function runMonthlyBilling(env: Env) {
+  const month = today().slice(0, 7);
+  const dues = await generateDues(env, month);
+  const invoices = await prepareMonthlyInvoices(env, month);
+  return { created: dues, invoices };
 }
