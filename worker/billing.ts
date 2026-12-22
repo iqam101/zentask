@@ -377,6 +377,16 @@ export const OUT_OF_TERM = `(p.status IN ('pending','overdue') AND COALESCE(p.am
 /** SQL test (also alias cl = clients) for an unpaid period of an active client. */
 export const COLLECTABLE = `cl.client_status = 'active' AND p.status IN ('pending','overdue','partial') AND NOT ${OUT_OF_TERM}`;
 
+/**
+ * SQL (alias cl = clients; bind today's date once): a client's type. Anyone with a current Maintenance or other
+ * automatically billed contract is recurring, whatever was picked on the client. Otherwise the picked type counts.
+ */
+export const CLIENT_TYPE = `CASE WHEN cl.client_type = 'recurring' OR EXISTS (
+  SELECT 1 FROM contracts k WHERE k.client_id = cl.id AND k.is_active = 1 AND COALESCE(k.billing_frequency,'') NOT IN ('','one_time')
+    AND (k.auto_bill = 1 OR lower(k.contract_type) LIKE '%maintenance%')
+    AND (k.is_ongoing = 1 OR COALESCE(k.expiry_date,'') = '' OR substr(k.expiry_date,1,10) >= ?)
+) THEN 'recurring' ELSE 'one_time' END`;
+
 const STEP: Record<string, number> = { monthly: 1, quarterly: 3, yearly: 12 };
 
 function addMonths(ymd: string, months: number) {

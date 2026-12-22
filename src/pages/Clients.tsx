@@ -18,7 +18,7 @@ export const CLIENT_FIELDS: FieldDef[] = [
   { key: 'phone_whatsapp', label: 'WhatsApp number', hint: 'With country code, e.g. 94771234567' },
   { key: 'email', label: 'Email (for invoices)', type: 'email' },
   { key: 'website', label: 'Website', type: 'url' },
-  { key: 'client_type', label: 'Client type', type: 'select', required: true, options: [{ value: 'recurring', label: 'Recurring' }, { value: 'one_time', label: 'One-time' }] },
+  { key: 'client_type', label: 'Client type', type: 'select', required: true, hint: 'Always Recurring while they have Maintenance or another automatic contract', options: [{ value: 'recurring', label: 'Recurring' }, { value: 'one_time', label: 'One-time' }] },
   { key: 'client_status', label: 'Status', type: 'select', required: true, options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },
   { key: 'initial_meeting_date', label: 'First meeting', type: 'date' },
   { key: 'client_info_drive', label: 'Drive folder link', type: 'url' },

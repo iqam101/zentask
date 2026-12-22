@@ -36,6 +36,8 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
   the current month (`monthEnd()` in `worker/env.ts`), never later months.
   Use `COLLECTABLE` in `worker/billing.ts` for any query about money owed: it leaves out deactivated clients and
   charges outside a contract's dates (before billing starts, or after a fixed-term contract ended).
+- A client with a current Maintenance or other automatically billed contract is always "Recurring", whatever was picked
+  on the client (`CLIENT_TYPE` in `worker/billing.ts`).
 - Deactivated clients are not billed. When activated again, billing resumes that month (`clients.status_changed_at`).
 - The look follows V1 (`../ZentaskV1`): greeting header on every page, full-width pages, purple sidebar, row lists.
 - Admins are Iqam and Nabeel. Never commit passwords, tokens or `.dev.vars`.

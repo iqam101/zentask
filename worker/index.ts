@@ -16,6 +16,7 @@ import {
   runMonthlyBilling,
   saveInvoice,
   syncPaymentRows,
+  CLIENT_TYPE,
   COLLECTABLE,
   OUT_OF_TERM,
 } from './billing';
@@ -171,7 +172,7 @@ app.get('/dashboard', async (c) => {
   const in30 = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
   const [clients, outstanding, due, upcoming, ledgerAll, ledgerMonth, tasks, posts, received, drafts, contractReminders, bills] = await db.batch([
-    db.prepare(`SELECT client_status, client_type, COUNT(*) AS n FROM clients GROUP BY client_status, client_type`),
+    db.prepare(`SELECT client_status, type AS client_type, COUNT(*) AS n FROM (SELECT cl.client_status, ${CLIENT_TYPE} AS type FROM clients cl) GROUP BY client_status, type`).bind(t),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total - amount_paid),0) AS amount FROM invoices WHERE doc_type='invoice' AND status IN ('draft','sent','partial')`),
     db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
@@ -214,8 +215,9 @@ app.get('/dashboard', async (c) => {
 app.get('/clients/:id/overview', async (c) => {
   const id = c.req.param('id');
   const db = c.env.DB;
-  const client = await getRow(c.env, 'clients', id);
-  if (!client) throw new HttpError(404, 'Client not found');
+  const row = await getRow<{ id: string }>(c.env, 'clients', id);
+  if (!row) throw new HttpError(404, 'Client not found');
+  const [client] = await withClientType(c.env, [row]);
   const [biz, contracts, payments, invoices, tasks, notes, resources, posts, links, messages, invPayments] = await db.batch([
     db.prepare('SELECT * FROM client_businesses WHERE client_id = ? ORDER BY business_name').bind(id),
     db.prepare('SELECT * FROM contracts WHERE client_id = ? ORDER BY is_active DESC, contract_date DESC').bind(id),
@@ -325,9 +327,17 @@ const guard = (table: string, write = false) => {
   if (write && table === 'invoices') throw new HttpError(405, 'Use /api/invoices');
 };
 
+/** Replace the stored client_type with the one worked out from the client's contracts. */
+async function withClientType<T extends { id: string }>(env: AppEnv['Bindings'], rows: T[]) {
+  const res = await env.DB.prepare(`SELECT cl.id, ${CLIENT_TYPE} AS type FROM clients cl`).bind(today()).all<{ id: string; type: string }>();
+  const types = new Map(res.results.map((r) => [r.id, r.type]));
+  return rows.map((r) => ({ ...r, client_type: types.get(r.id) }));
+}
+
 app.get('/t/:table', async (c) => {
   guard(c.req.param('table'));
-  return c.json(await listRows(c.env, c.req.param('table'), new URL(c.req.url).searchParams));
+  const rows = await listRows(c.env, c.req.param('table'), new URL(c.req.url).searchParams);
+  return c.json(c.req.param('table') === 'clients' ? await withClientType(c.env, rows as { id: string }[]) : rows);
 });
 app.get('/t/:table/:id', async (c) => {
   guard(c.req.param('table'));
