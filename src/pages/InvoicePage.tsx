@@ -11,6 +11,7 @@ import { clientSnapshot, invoiceBalance, invoiceEmail, invoiceWhatsApp, lineTota
 import { driveApi, type DriveFile } from '@/lib/drive';
 import { downloadPdf, pdfBase64, pdfBlob } from '@/lib/pdf';
 import type { Client, Invoice, InvoicePayment, LineItem, Payment, StripeLink } from '@/lib/types';
+import { senderOf } from '@/lib/mailText';
 import { InvoiceDocument } from '@/components/InvoiceDocument';
 import { InvoiceItemPicker } from '@/components/InvoiceItemPicker';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
@@ -122,7 +123,8 @@ export default function InvoicePage() {
       nav(`/accounts/invoices/${created.id}`);
     }, 'Invoice created from quotation');
 
-  const emailDraft = invoiceEmail(inv, settings.email.signature);
+  const mailbox = inv.doc_type === 'quotation' ? 'services' : 'accounts';
+  const emailDraft = invoiceEmail(inv, senderOf(settings.email, mailbox).signature);
   const clientLinks = links.filter((l) => l.url);
 
   const actions = (
@@ -376,7 +378,7 @@ export default function InvoicePage() {
       <EmailDialog
         open={dialog === 'email'}
         onClose={() => setDialog(null)}
-        initial={{ to: inv.client_snapshot?.email || client?.email || '', subject: emailDraft.subject, body: emailDraft.body }}
+        initial={{ to: inv.client_snapshot?.email || client?.email || '', subject: emailDraft.subject, body: emailDraft.body, mailbox }}
         clientId={inv.client_id}
         invoiceId={inv.id}
         attachmentName={fileName}

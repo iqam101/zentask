@@ -20,7 +20,9 @@ import {
   COLLECTABLE,
   OUT_OF_TERM,
 } from './billing';
-import { sendEmail } from './email';
+import { checkRelayUrl, email, mailSettings } from './email';
+import { cleanEmailSettings, planAutoEmails, runAutoEmails } from './autoEmails';
+import { usage } from './usage';
 import { drive } from './drive';
 
 const app = new Hono<AppEnv>().basePath('/api');
@@ -152,7 +154,11 @@ app.get('/settings', async (c) => {
 app.put('/settings/:key', async (c) => {
   const key = c.req.param('key');
   if (!['branding', 'bank', 'invoice', 'email', 'dashboard'].includes(key)) throw new HttpError(404, 'Unknown setting');
-  const value = await c.req.json();
+  let value = await c.req.json();
+  if (key === 'email') {
+    if (value.relay_url) value.relay_url = checkRelayUrl(value.relay_url);
+    value = cleanEmailSettings(value, (await mailSettings(c.env)).email);
+  }
   await c.env.DB.prepare(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
   )
@@ -317,7 +323,10 @@ app.delete('/invoice-payments/:id', async (c) => {
 });
 
 // ───────────── Messaging ─────────────
-app.post('/email/send', async (c) => c.json(await sendEmail(c.env, c.get('user'), await c.req.json())));
+// What automatic emails would send right now, using the settings on screen. Nothing is sent.
+app.post('/email/auto/preview', async (c) => c.json(await planAutoEmails(c.env, cleanEmailSettings(await c.req.json(), {}))));
+app.route('/email', email);
+app.route('/usage', usage);
 
 // ───────────── Generic table CRUD ─────────────
 const guard = (table: string, write = false) => {
@@ -385,7 +394,17 @@ app.all('*', (c) => c.json({ error: 'Not found' }, 404));
 export default {
   fetch: app.fetch,
   // Daily (see "triggers" in wrangler.jsonc): create recurring dues and the new month's draft invoices.
-  async scheduled(_event, env, ctx) {
+  // Later the same morning: automatic emails, with two more runs for anything that failed or didn't fit.
+  async scheduled(event, env, ctx) {
+    if (event.cron !== '30 0 * * *') {
+      ctx.waitUntil(
+        runAutoEmails(env).then(
+          (r) => console.log('automatic emails', r),
+          (e) => console.error('automatic emails failed', e),
+        ),
+      );
+      return;
+    }
     ctx.waitUntil(
       runMonthlyBilling(env).then(
         (r) => console.log('monthly billing', r),

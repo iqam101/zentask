@@ -3,22 +3,26 @@ import { Copy, ExternalLink, Paperclip, Send } from 'lucide-react';
 import { api, db } from '@/lib/api';
 import { waNumber } from '@/lib/format';
 import { useSettings } from '@/lib/settings';
-import { Button, Field, Input, Modal, Textarea, Toggle, useAction, useToast } from './ui';
+import { senderOf, type MailboxId } from '@/lib/mailText';
+import { Button, Field, Input, Modal, Select, Textarea, Toggle, useAction, useToast } from './ui';
 
 export interface EmailDraft {
   to: string;
   cc?: string;
   subject: string;
   body: string;
+  mailbox?: MailboxId;
 }
+export interface EmailTemplate { label: string; make: () => { subject: string; body: string; mailbox: MailboxId } }
 
-/** Draft → preview → send from accounts@zenthoz.com. `getAttachment` renders the PDF when sending. */
+/** Draft → preview → send from the accounts@ or services@ mailbox. `getAttachment` renders the PDF when sending. */
 export function EmailDialog({
   open,
   onClose,
   initial,
   clientId,
   invoiceId,
+  templates,
   attachmentName,
   getAttachment,
   onSent,
@@ -28,6 +32,8 @@ export function EmailDialog({
   initial: EmailDraft;
   clientId?: string | null;
   invoiceId?: string | null;
+  /** Ready-made texts to start from */
+  templates?: EmailTemplate[];
   attachmentName?: string;
   getAttachment?: () => Promise<string>;
   onSent?: () => void;
@@ -43,18 +49,25 @@ export function EmailDialog({
       setDraft(initial);
       setAttach(!!getAttachment);
       setPreview(false);
+      setTemplate('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const from = settings?.email.from_email || 'accounts@zenthoz.com';
-  const fromName = settings?.email.from_name || 'Zenthoz Technologies';
+  const [template, setTemplate] = useState('');
+  const box: MailboxId = draft.mailbox ?? 'services';
+  const { from_email: from, from_name: fromName } = senderOf(settings?.email, box);
+  const pickTemplate = (label: string) => {
+    setTemplate(label);
+    const t = templates?.find((x) => x.label === label);
+    setDraft({ ...draft, ...(t ? t.make() : { subject: initial.subject, body: initial.body, mailbox: initial.mailbox }) });
+  };
 
   const send = () =>
     run(async () => {
       const attachment = attach && getAttachment ? { filename: attachmentName || 'document.pdf', content: await getAttachment(), type: 'application/pdf' } : null;
       await api('/email/send', {
-        body: { to: draft.to, cc: draft.cc, subject: draft.subject, text: draft.body, client_id: clientId, invoice_id: invoiceId, attachment },
+        body: { mailbox: box, to: draft.to, cc: draft.cc, subject: draft.subject, text: draft.body, client_id: clientId, invoice_id: invoiceId, attachment },
       });
       onSent?.();
       onClose();
@@ -82,9 +95,14 @@ export function EmailDialog({
     >
       {!preview ? (
         <div className="space-y-3">
-          <div className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800">
-            From: <strong>{fromName}</strong> &lt;{from}&gt;
-          </div>
+          {!!templates?.length && (
+            <Field label="Start from" hint="Choosing another one replaces the subject and message">
+              <Select value={template} onChange={(e) => pickTemplate(e.target.value)} placeholder="Blank email" options={templates.map((t) => ({ value: t.label, label: t.label }))} />
+            </Field>
+          )}
+          <Field label="From">
+            <Select value={box} onChange={(e) => setDraft({ ...draft, mailbox: e.target.value as MailboxId })} options={(['accounts', 'services'] as const).map((b) => ({ value: b, label: `${senderOf(settings?.email, b).from_name} <${senderOf(settings?.email, b).from_email}>` }))} />
+          </Field>
           <Field label="To" hint="Separate several addresses with commas">
             <Input type="text" inputMode="email" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} placeholder="client@example.com" />
           </Field>

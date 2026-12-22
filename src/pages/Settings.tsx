@@ -8,9 +8,12 @@ import { useAuth, type User } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import { saveSetting, useSettings } from '@/lib/settings';
 import type { AppSettings } from '@/lib/types';
-import { Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, Tabs, Textarea, Toggle, useAction } from '@/components/ui';
+import { Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, Tabs, Textarea, useAction } from '@/components/ui';
 
-type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email' | 'drive' | 'dashboard';
+import EmailSettingsPage from './EmailSettings';
+import UsageSettings from './UsageSettings';
+
+type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email' | 'drive' | 'dashboard' | 'usage';
 
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
@@ -30,15 +33,17 @@ export default function SettingsPage() {
           { value: 'email', label: 'Email' },
           { value: 'drive', label: 'Google Drive' },
           { value: 'dashboard', label: 'Dashboard' },
+          { value: 'usage', label: 'Cloudflare usage' },
         ]}
       />
       {tab === 'account' && <Account />}
       {tab === 'admins' && <Admins />}
       {tab === 'branding' && <BrandingSettings />}
       {tab === 'invoice' && <InvoiceSettingsForm />}
-      {tab === 'email' && <EmailSettingsForm />}
+      {tab === 'email' && <EmailSettingsPage />}
       {tab === 'drive' && <DriveSettings />}
       {tab === 'dashboard' && <DashboardSettingsForm />}
+      {tab === 'usage' && <UsageSettings />}
     </div>
   );
 }
@@ -223,31 +228,6 @@ function InvoiceSettingsForm() {
       </div>
       <div className="mt-4 flex justify-end"><Button loading={busy} onClick={() => run(() => saveSetting('invoice', v), 'Invoice settings saved')}>Save</Button></div>
     </Card>
-  );
-}
-
-function EmailSettingsForm() {
-  const [v, setV] = useSection('email');
-  const { busy, run } = useAction();
-  if (!v) return <Spinner />;
-  return (
-    <div className="max-w-2xl space-y-4">
-      <Card className="p-4 md:p-5">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Send from" hint="Must be on a domain onboarded to Cloudflare Email Service"><Input value={v.from_email ?? ''} onChange={(e) => setV({ ...v, from_email: e.target.value })} /></Field>
-          <Field label="Sender name"><Input value={v.from_name ?? ''} onChange={(e) => setV({ ...v, from_name: e.target.value })} /></Field>
-          <Field label="Replies go to"><Input value={v.reply_to ?? ''} onChange={(e) => setV({ ...v, reply_to: e.target.value })} /></Field>
-          <div className="flex items-end pb-2"><Toggle checked={!!v.bcc_self} onChange={(x) => setV({ ...v, bcc_self: x })} label="BCC a copy to the sender address" /></div>
-          <Field label="Signature" className="sm:col-span-2"><Textarea rows={5} value={v.signature ?? ''} onChange={(e) => setV({ ...v, signature: e.target.value })} /></Field>
-        </div>
-        <div className="mt-4 flex justify-end"><Button loading={busy} onClick={() => run(() => saveSetting('email', v), 'Email settings saved')}>Save</Button></div>
-      </Card>
-      <Card className="p-4 text-sm text-ink-soft">
-        Emails are sent by Cloudflare Email Service. Before the first send, zenthoz.com must be onboarded:
-        <code className="mt-2 block rounded bg-[#f5f3f6] p-2 text-xs">npx wrangler email sending enable zenthoz.com</code>
-        If zenthoz.com's DNS is not on Cloudflare yet, move it there first (keep the Hostinger MX records so the accounts@ mailbox keeps receiving).
-      </Card>
-    </div>
   );
 }
 

@@ -19,6 +19,7 @@ export const CLIENT_FIELDS: FieldDef[] = [
   { key: 'email', label: 'Email (for invoices)', type: 'email' },
   { key: 'website', label: 'Website', type: 'url' },
   { key: 'client_type', label: 'Client type', type: 'select', required: true, hint: 'Always Recurring while they have Maintenance or another automatic contract', options: [{ value: 'recurring', label: 'Recurring' }, { value: 'one_time', label: 'One-time' }] },
+  { key: 'auto_emails', label: 'Automatic emails', type: 'toggle', placeholder: 'Reminders and monthly summaries, when they are on in Settings' },
   { key: 'client_status', label: 'Status', type: 'select', required: true, options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },
   { key: 'initial_meeting_date', label: 'First meeting', type: 'date' },
   { key: 'client_info_drive', label: 'Drive folder link', type: 'url' },
@@ -92,7 +93,7 @@ export default function Clients() {
       <PageHeader
         title="Clients"
         subtitle={`${counts.active} active · ${counts.recurring} on recurring plans`}
-        actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating({ client_type: 'recurring', client_status: 'active' })}>Add Client</Button>}
+        actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating({ client_type: 'recurring', client_status: 'active', auto_emails: 1 })}>Add Client</Button>}
       />
 
       <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center">

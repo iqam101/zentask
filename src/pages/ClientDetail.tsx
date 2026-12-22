@@ -15,6 +15,7 @@ const OPEN = ['pending', 'overdue', 'partial'];
 /** Due this month or earlier, and inside the contract's dates (V1 pre-created some periods years ahead). */
 const dueByNow = (p: Payment) => p.due_date.slice(0, 7) <= monthKey() && !p.out_of_term;
 import { CLIENT_FIELDS } from './Clients';
+import { contractEmail, monthlySummaryEmail, paymentLinkEmail, paymentReminderEmail, senderOf, type MailboxId } from '@/lib/mailText';
 import { CrudList, RecordForm, type FieldDef } from '@/components/CrudList';
 import { ClientStatusButton } from '@/components/ClientStatus';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
@@ -90,6 +91,19 @@ export default function ClientDetail() {
   const invoiceOwed = openInvoices.reduce((s, i) => s + invoiceBalance(i), 0);
   const primaryLink = data.stripe_links.find((l) => l.custom_url || l.url);
   const stripeUrl = primaryLink ? primaryLink.custom_url || primaryLink.url || null : null;
+
+  const mailParts = (box: MailboxId) => ({ name: c.client_name, links: data.stripe_links, bank: settings ? bankText(settings.bank) : '', signature: senderOf(settings?.email, box).signature });
+  const activeContracts = data.contracts.filter((k) => k.is_active && (k.is_ongoing || !k.expiry_date || k.expiry_date.slice(0, 10) >= todayISO()));
+  const emailTemplates = [
+    ...(unpaid.length
+      ? [
+          { label: 'Payment reminder', make: () => ({ ...paymentReminderEmail(unpaid, todayISO(), mailParts('accounts')), mailbox: 'accounts' as const }) },
+          { label: 'Monthly summary', make: () => ({ ...monthlySummaryEmail(unpaid, todayISO(), mailParts('accounts')), mailbox: 'accounts' as const }) },
+        ]
+      : []),
+    { label: 'Payment link and bank details', make: () => ({ ...paymentLinkEmail(mailParts('accounts')), mailbox: 'accounts' as const }) },
+    ...(activeContracts.length ? [{ label: 'Contract details', make: () => ({ ...contractEmail(activeContracts, mailParts('services')), mailbox: 'services' as const }) }] : []),
+  ];
 
   const saveClient = async () => {
     const ok = await run(() => db.update('clients', c.id, editing!), 'Client saved');
@@ -275,7 +289,8 @@ export default function ClientDetail() {
         open={compose === 'email'}
         onClose={() => setCompose(null)}
         clientId={c.id}
-        initial={{ to: c.email ?? '', subject: '', body: `Dear ${c.client_name},\n\n\n\n${settings?.email.signature ?? 'Best regards,\nZenthoz Technologies'}` }}
+        initial={{ to: c.email ?? '', subject: '', body: `Dear ${c.client_name},\n\n\n\n${senderOf(settings?.email, 'services').signature}`, mailbox: 'services' }}
+        templates={emailTemplates}
         onSent={reload}
       />
       <WhatsAppDialog

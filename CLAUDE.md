@@ -50,3 +50,20 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
   Changing the client secret means connecting again.
 - Deleting only moves files to Google's trash. Invoice PDFs go to Invoices / client / year in My Drive, and saving an
   invoice again replaces the same file.
+
+## Email
+
+- `worker/email.ts` sends through two Hostinger mailboxes: accounts@zenthoz.com (invoices, payments) and
+  services@zenthoz.com (contracts, quotations, everything else). Cloudflare can't reach Hostinger's mail servers, so
+  each email is posted, signed (HMAC), to `relay/zentask-mail.php` on the Hostinger website. Admins download that file,
+  with its key filled in, from Settings → Email. If it changes, raise `MAIL_VERSION`; it must be uploaded again.
+- Mailbox passwords, the relay key and the Cloudflare token are encrypted in `app_secrets` (`worker/secrets.ts`), with a
+  key made from `GOOGLE_CLIENT_SECRET`. Never put them in `settings`. Changing that secret means entering them again.
+- `worker/autoEmails.ts`: automatic emails, off until an admin turns them on. Each reason is claimed in
+  `email_auto_log` before sending, so nothing goes out twice. Email texts are in `src/lib/mailText.ts`, shared by both sides.
+- Never test against real clients. Use a local copy with changed client emails and a stand-in for the mail file.
+
+## Cloudflare usage
+
+- `worker/usage.ts` reads Cloudflare's analytics with a token that only has Account Analytics: Read.
+  When you add a table, add it to `PARTS` there.

@@ -1,9 +1,11 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
-  EMAIL?: SendEmail;
   APP_NAME: string;
   CRM_URL: string;
+  /** For Settings → Cloudflare usage */
+  CF_ACCOUNT_ID: string;
+  D1_DATABASE_ID: string;
   /** Google Drive sign-in: Worker secrets, set in the Cloudflare dashboard. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

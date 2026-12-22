@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppEnv, Env } from './env';
 import { HttpError, now } from './env';
 import { getRow } from './crud';
+import { decrypt, encrypt } from './secrets';
 import type { Invoice } from './billing';
 
 /**
@@ -31,25 +32,6 @@ interface Connection {
   refresh_token: string;
   connected_by: string | null;
   connected_at: string;
-}
-
-// ───────────── Token storage ─────────────
-const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
-const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-
-async function cipherKey(env: Env) {
-  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`zentask-drive:${env.GOOGLE_CLIENT_SECRET}`));
-  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-async function encrypt(env: Env, text: string) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cipherKey(env), new TextEncoder().encode(text));
-  return `${b64(iv)}.${b64(new Uint8Array(data))}`;
-}
-async function decrypt(env: Env, value: string) {
-  const [iv, data] = value.split('.');
-  const out = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await cipherKey(env), unb64(data));
-  return new TextDecoder().decode(out);
 }
 
 const configured = (env: Env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
@@ -174,7 +156,7 @@ const cookiePath = '/api/drive';
 
 drive.get('/connect', (c) => {
   if (!configured(c.env)) return c.redirect('/settings?tab=drive&result=keys');
-  const state = b64(crypto.getRandomValues(new Uint8Array(24))).replace(/\W/g, '');
+  const state = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
   setCookie(c, STATE_COOKIE, state, { httpOnly: true, secure: new URL(c.req.url).protocol === 'https:', sameSite: 'Lax', path: cookiePath, maxAge: 600 });
   const q = new URLSearchParams({
     client_id: c.env.GOOGLE_CLIENT_ID!,

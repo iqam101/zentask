@@ -9,7 +9,7 @@ One Cloudflare Worker serves everything:
 Browser ──> Worker "zentask" (wrangler.jsonc)
             ├── /        React app (Vite build in dist/)
             └── /api/*   Hono API → D1 database "zentask-db"
-                                   → Email Service (send as accounts@zenthoz.com)
+                                   → relay/zentask-mail.php on Hostinger (accounts@ / services@zenthoz.com)
 ```
 
 ## What's in it
@@ -24,7 +24,7 @@ Browser ──> Worker "zentask" (wrangler.jsonc)
 | **Recurring billing** | Contracts marked *Recurring* get their next billing period automatically; *Monthly invoice* (on for social media) also prepares a draft invoice for each new month. A daily cron (06:00 Sri Lanka) does this; *Create this month's dues* runs it on demand. |
 | **Part payments** | *Record payment → Part payment*: enter what the client paid. The amount is spread over the invoice lines in order, the matching months are marked paid/part-paid, a ledger income row is added, and a **balance invoice** is drafted for what's left with a note of what was received and when. The original is closed as "Balance moved". Undo works by deleting the balance invoice and then the payment. |
 | **Tasks / Team / Company** | Tasks (internal and per client), employees and projects, quick notepads, links, service packages, reviews, goals, company documents. |
-| **Settings** | Change your name / email / password, add or reset admins, branding & bank details, invoice numbering, email sender. |
+| **Settings** | Change your name / email / password, add or reset admins, branding & bank details, invoice numbering, email mailboxes and automatic emails, Google Drive, Cloudflare usage. |
 
 Removed from V1: AI chat & AI tab, Gmail, the moving pet, the terminal banner, Google Drive browser, leads sheets,
 flashboards, personal finance pages.
@@ -95,14 +95,9 @@ npx wrangler whoami
    this repo. Build command `npm ci && npm run build`, deploy command `npm run deploy:ci` (applies any new
    `migrations/` file to the live database, then deploys).
 
-6. **Email as accounts@zenthoz.com** — Cloudflare Email Service needs zenthoz.com onboarded (its DNS on Cloudflare;
-   keep the existing Hostinger MX records so the mailbox keeps receiving):
-
-   ```bash
-   npx wrangler email sending enable zenthoz.com
-   ```
-
-   Until then, *Send email* shows a clear error and WhatsApp/PDF download still work.
+6. **Email**: in Zen Task, open Settings → Email and follow the three steps (download the mail file, upload it to
+   `public_html` on Hostinger, save both mailbox passwords). WhatsApp and PDF download work without it.
+7. **Cloudflare usage**: Settings → Cloudflare usage explains the read-only token it needs.
 
 ## Develop locally
 
@@ -115,8 +110,7 @@ npm run build && npm run dev:api
 ```
 
 Open http://localhost:8787. For hot reload, run `npm run dev:api` and `npm run dev` together and open
-http://localhost:5173 (Vite forwards `/api` to Wrangler). Local email sending is simulated by Wrangler: messages
-and attachments are written under `.wrangler/tmp/email/` and nothing is delivered.
+http://localhost:5173 (Vite forwards `/api` to Wrangler). Locally no email is set up, so nothing can be sent.
 
 ## Code map
 
@@ -126,7 +120,7 @@ worker/index.ts      API routes (auth, admins, settings, dashboard, clients, rec
 worker/billing.ts    invoice totals, part-payment allocation, balance invoices, monthly dues
 worker/crud.ts       whitelisted table CRUD (columns read from the schema)
 worker/auth.ts       PBKDF2 passwords, HttpOnly session cookie
-worker/email.ts      Cloudflare Email Service sender + message log
+worker/email.ts      Hostinger email (accounts@, services@) + message log
 src/pages/           Dashboard, Clients, ClientDetail, Accounts, InvoicePage, Tasks, Team, Company, Settings
 src/components/      UI kit, Ledger, InvoiceDocument (A4), Email/WhatsApp dialogs, RecordPayment
 scripts/             import-v1.mjs (V1 → v2 data), hash-password.mjs

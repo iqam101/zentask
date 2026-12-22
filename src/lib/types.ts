@@ -1,3 +1,4 @@
+import type { EmailSettings } from './mailText';
 export interface Client {
   id: string;
   client_name: string;
@@ -22,6 +23,7 @@ export interface Client {
   youtube?: string | null;
   client_type: 'recurring' | 'one_time';
   client_status: 'active' | 'inactive';
+  auto_emails?: number;
   created_at: string;
 }
 
@@ -171,13 +173,7 @@ export interface InvoiceSettings {
   currency?: string;
 }
 
-export interface EmailSettings {
-  from_email?: string;
-  from_name?: string;
-  reply_to?: string;
-  bcc_self?: boolean;
-  signature?: string;
-}
+export type { EmailSettings } from './mailText';
 
 export interface AppSettings {
   branding: Branding;

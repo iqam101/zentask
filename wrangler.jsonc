@@ -25,17 +25,20 @@
     }
   ],
 
-  // Cloudflare Email Service. Sends invoices as accounts@zenthoz.com once zenthoz.com is onboarded
-  // (`npx wrangler email sending enable zenthoz.com`).
-  "send_email": [{ "name": "EMAIL" }],
+  // relay/zentask-mail.php is bundled as text, so admins can download it with the key filled in
+  "rules": [{ "type": "Text", "globs": ["**/*.php"], "fallthrough": true }],
 
   "vars": {
     "APP_NAME": "Zen Task",
-    "CRM_URL": "https://zenthoz-crm.zenthoztechnologies.workers.dev/#/dashboard"
+    "CRM_URL": "https://zenthoz-crm.zenthoztechnologies.workers.dev/#/dashboard",
+    // Settings → Cloudflare usage reads the analytics of this account and database
+    "CF_ACCOUNT_ID": "5cd117878e0b3b148791f05ed04f9b79",
+    "D1_DATABASE_ID": "9fb01bf4-00fe-4d0c-953a-f20a5a422840"
   },
 
   // Every day at 00:30 UTC (06:00 Sri Lanka): create recurring dues and the new month's draft invoices.
-  "triggers": { "crons": ["30 0 * * *"] },
+  // 03:30, 03:45 and 04:00 UTC (from 09:00 Sri Lanka): automatic emails; the later runs only pick up what is left.
+  "triggers": { "crons": ["30 0 * * *", "30,45 3 * * *", "0 4 * * *"] },
 
   "workers_dev": true,
   "observability": { "enabled": true }

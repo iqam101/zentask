@@ -526,12 +526,23 @@ export async function markPeriodPaid(env: Env, id: string, input: { paid_date?: 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthLabel = (ymd: string) => `${MONTH_NAMES[Number(ymd.slice(5, 7)) - 1]} ${ymd.slice(0, 4)}`;
 const fmtLKR = (n: number) => `LKR ${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-const addDays = (ymd: string, days: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
+export const addDays = (ymd: string, days: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
 
-async function setting<T>(env: Env, key: string): Promise<T> {
+export async function setting<T>(env: Env, key: string): Promise<T> {
   const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>();
   return (row ? JSON.parse(row.value) : {}) as T;
 }
+
+export const bankText = (bank: Record<string, string>) =>
+  [
+    bank.bank && `Bank: ${bank.bank}`,
+    bank.account_name && `Account Name: ${bank.account_name}`,
+    bank.account_number && `Account Number: ${bank.account_number}`,
+    bank.branch && `Branch: ${bank.branch}`,
+    bank.swift && `SWIFT: ${bank.swift}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 /**
  * Prepare one draft invoice per client for the month's billing periods of contracts marked
@@ -553,15 +564,6 @@ export async function prepareMonthlyInvoices(env: Env, month = today().slice(0, 
 
   const inv = await setting<{ default_due_days?: number; currency?: string; thank_you_note?: string; terms?: string }>(env, 'invoice');
   const bank = await setting<Record<string, string>>(env, 'bank');
-  const bankText = [
-    bank.bank && `Bank: ${bank.bank}`,
-    bank.account_name && `Account Name: ${bank.account_name}`,
-    bank.account_number && `Account Number: ${bank.account_number}`,
-    bank.branch && `Branch: ${bank.branch}`,
-    bank.swift && `SWIFT: ${bank.swift}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
 
   const byClient = new Map<string, typeof periods.results>();
   for (const p of periods.results) byClient.set(p.client_id, [...(byClient.get(p.client_id) ?? []), p]);
@@ -606,7 +608,7 @@ export async function prepareMonthlyInvoices(env: Env, month = today().slice(0, 
       discount: 0,
       tax_percent: 0,
       currency: inv.currency || 'LKR',
-      payment_details: bankText,
+      payment_details: bankText(bank),
       thank_you_note: inv.thank_you_note || 'Thank you for your business!',
       notes: inv.terms || '',
       stripe_link_url: link?.url ?? null,
