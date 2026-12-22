@@ -106,7 +106,7 @@ export function invoiceWhatsApp(inv: Invoice, companyName = 'Zenthoz Technologie
   return lines.join('\n');
 }
 
-export function invoiceEmail(inv: Invoice, signature = '') {
+export function invoiceEmail(inv: Invoice, signature = '', greeting?: string | null) {
   const c = inv.client_snapshot || {};
   const name = c.client_name || 'there';
   const bal = invoiceBalance(inv);
@@ -115,7 +115,7 @@ export function invoiceEmail(inv: Invoice, signature = '') {
     ? `Quotation ${inv.invoice_number} from Zenthoz Technologies`
     : `Invoice ${inv.invoice_number} — ${money(bal, inv.currency)} due${inv.due_date ? ` by ${fmtDate(inv.due_date)}` : ''}`;
   const body = [
-    `Dear ${name},`,
+    greeting?.trim() || `Dear ${name},`,
     '',
     isQuote
       ? `Thank you for your interest. Please find attached our quotation ${inv.invoice_number} for ${money(inv.total, inv.currency)}.`

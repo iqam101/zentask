@@ -24,6 +24,9 @@ import { checkRelayUrl, email, mailSettings } from './email';
 import { cleanEmailSettings, planAutoEmails, runAutoEmails } from './autoEmails';
 import { usage } from './usage';
 import { drive } from './drive';
+import { ai } from './ai';
+import { checkLogo, logoFromSite } from './logo';
+import { receivePayment, undoReceipt } from './receipts';
 
 const app = new Hono<AppEnv>().basePath('/api');
 
@@ -174,7 +177,6 @@ app.get('/dashboard', async (c) => {
   const monthStart = t.slice(0, 7) + '-01';
   const in14 = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10);
   const in7 = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
-  await db.prepare(`UPDATE payments SET status = 'overdue' WHERE status = 'pending' AND due_date < ?`).bind(t).run();
   const in30 = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
   const [clients, outstanding, due, upcoming, ledgerAll, ledgerMonth, tasks, posts, received, drafts, contractReminders, bills] = await db.batch([
@@ -186,7 +188,9 @@ app.get('/dashboard', async (c) => {
     db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
                 WHERE ${COLLECTABLE} AND p.due_date > ? AND p.due_date <= ? ORDER BY p.due_date LIMIT 50`).bind(monthEnd(), in30),
-    db.prepare(`SELECT entry_date, income, expense, is_bbf FROM company_ledger ORDER BY entry_date, is_bbf DESC, created_at`),
+    db.prepare(`SELECT entry_date, income, expense, is_bbf FROM company_ledger
+                WHERE entry_date >= COALESCE((SELECT entry_date FROM company_ledger WHERE is_bbf = 1 ORDER BY entry_date DESC LIMIT 1), '')
+                ORDER BY entry_date, is_bbf DESC, created_at`),
     db.prepare(`SELECT COALESCE(SUM(CASE WHEN is_bbf=0 THEN income ELSE 0 END),0) AS income, COALESCE(SUM(expense),0) AS expense FROM company_ledger WHERE entry_date >= ?`).bind(monthStart),
     db.prepare(`SELECT t.*, cl.client_name FROM tasks t LEFT JOIN clients cl ON cl.id = t.client_id WHERE t.is_completed = 0 AND (t.due_date IS NULL OR t.due_date <= ?) ORDER BY t.due_date IS NULL, t.due_date LIMIT 10`).bind(in7),
     db.prepare(`SELECT p.*, cl.client_name, cl.business_name FROM client_post_dates p JOIN clients cl ON cl.id = p.client_id WHERE cl.client_status = 'active' AND p.post_date BETWEEN ? AND ? ORDER BY p.post_date LIMIT 10`).bind(t, in7),
@@ -224,7 +228,7 @@ app.get('/clients/:id/overview', async (c) => {
   const row = await getRow<{ id: string }>(c.env, 'clients', id);
   if (!row) throw new HttpError(404, 'Client not found');
   const [client] = await withClientType(c.env, [row]);
-  const [biz, contracts, payments, invoices, tasks, notes, resources, posts, links, messages, invPayments] = await db.batch([
+  const [biz, contracts, payments, invoices, tasks, notes, resources, posts, links, messages, invPayments, receipts] = await db.batch([
     db.prepare('SELECT * FROM client_businesses WHERE client_id = ? ORDER BY business_name').bind(id),
     db.prepare('SELECT * FROM contracts WHERE client_id = ? ORDER BY is_active DESC, contract_date DESC').bind(id),
     db.prepare(`SELECT p.*, c.contract_type, ${OUT_OF_TERM} AS out_of_term FROM payments p JOIN contracts c ON c.id = p.contract_id WHERE c.client_id = ? ORDER BY COALESCE(p.payment_month, p.due_date) DESC`).bind(id),
@@ -236,6 +240,7 @@ app.get('/clients/:id/overview', async (c) => {
     db.prepare(`SELECT csl.id AS assignment_id, csl.custom_url, csl.notes AS assignment_notes, sl.* FROM client_stripe_links csl JOIN stripe_links sl ON sl.id = csl.stripe_link_id WHERE csl.client_id = ? ORDER BY sl.sort_order`).bind(id),
     db.prepare('SELECT * FROM message_log WHERE client_id = ? ORDER BY created_at DESC LIMIT 30').bind(id),
     db.prepare('SELECT * FROM invoice_payments WHERE client_id = ? ORDER BY paid_date DESC').bind(id),
+    db.prepare('SELECT * FROM client_receipts WHERE client_id = ? ORDER BY paid_date DESC, created_at DESC').bind(id),
   ]);
   return c.json({
     client,
@@ -250,8 +255,17 @@ app.get('/clients/:id/overview', async (c) => {
     stripe_links: links.results,
     messages: messages.results,
     invoice_payments: invPayments.results,
+    receipts: receipts.results.map((r) => decodeRow('client_receipts', r as Record<string, unknown>)),
   });
 });
+
+// One amount from a client, spread over their open bills oldest first.
+app.post('/clients/:id/receive', async (c) => c.json(await receivePayment(c.env, c.get('user'), c.req.param('id'), await c.req.json())));
+app.delete('/receipts/:id', async (c) => {
+  await undoReceipt(c.env, c.req.param('id'));
+  return c.json({ ok: true });
+});
+app.post('/logo-from-site', async (c) => c.json(await logoFromSite((await c.req.json<{ url?: string }>()).url ?? '')));
 
 // ───────────── Receivables (contract billing periods) ─────────────
 app.get('/receivables', async (c) => {
@@ -327,6 +341,7 @@ app.delete('/invoice-payments/:id', async (c) => {
 app.post('/email/auto/preview', async (c) => c.json(await planAutoEmails(c.env, cleanEmailSettings(await c.req.json(), {}))));
 app.route('/email', email);
 app.route('/usage', usage);
+app.route('/ai', ai);
 
 // ───────────── Generic table CRUD ─────────────
 const guard = (table: string, write = false) => {
@@ -359,6 +374,11 @@ const isOneOffService = (type: unknown) => typeof type === 'string' && /web\s*de
 function normalize(table: string, body: Record<string, unknown>) {
   if (table === 'contracts' && isOneOffService(body.contract_type)) {
     Object.assign(body, { billing_frequency: 'one_time', is_ongoing: 0, auto_bill: 0, auto_invoice: 0 });
+  }
+  if (table === 'clients') checkLogo(body.logo_url);
+  // The daily job marks unpaid months overdue. When a due date is edited, set it right away.
+  if (table === 'payments' && typeof body.due_date === 'string' && ['pending', 'overdue'].includes(String(body.status))) {
+    body.status = body.due_date.slice(0, 10) < today() ? 'overdue' : 'pending';
   }
   return body;
 }

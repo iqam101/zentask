@@ -11,9 +11,10 @@ import type { AppSettings } from '@/lib/types';
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, Tabs, Textarea, useAction } from '@/components/ui';
 
 import EmailSettingsPage from './EmailSettings';
+import AiSettings from './AiSettings';
 import UsageSettings from './UsageSettings';
 
-type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email' | 'drive' | 'dashboard' | 'usage';
+type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email' | 'drive' | 'ai' | 'dashboard' | 'usage';
 
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
@@ -32,6 +33,7 @@ export default function SettingsPage() {
           { value: 'invoice', label: 'Invoices' },
           { value: 'email', label: 'Email' },
           { value: 'drive', label: 'Google Drive' },
+          { value: 'ai', label: 'AI' },
           { value: 'dashboard', label: 'Dashboard' },
           { value: 'usage', label: 'Cloudflare usage' },
         ]}
@@ -42,6 +44,7 @@ export default function SettingsPage() {
       {tab === 'invoice' && <InvoiceSettingsForm />}
       {tab === 'email' && <EmailSettingsPage />}
       {tab === 'drive' && <DriveSettings />}
+      {tab === 'ai' && <AiSettings />}
       {tab === 'dashboard' && <DashboardSettingsForm />}
       {tab === 'usage' && <UsageSettings />}
     </div>

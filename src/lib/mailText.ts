@@ -19,11 +19,14 @@ export interface PayLink {
 }
 export interface MailParts {
   name: string;
+  /** The client's own first line, e.g. "Dear Ms Perera," */
+  greeting?: string | null;
   links?: PayLink[];
   bank?: string;
   signature?: string;
 }
 
+const hello = (p: MailParts) => p.greeting?.trim() || `Dear ${p.name},`;
 const left = (r: DueRow) => Math.max(0, r.amount - (r.amount_paid || 0));
 export const dueTotal = (rows: DueRow[]) => rows.reduce((s, r) => s + left(r), 0);
 const line = (r: DueRow) => `• ${r.contract_type || 'Services'}, ${fmtMonth(r.payment_month || r.due_date)}: ${money(left(r))} (due ${fmtDate(r.due_date.slice(0, 10))})`;
@@ -56,7 +59,7 @@ export function paymentReminderEmail(rows: DueRow[], today: string, p: MailParts
   return {
     subject,
     body: [
-      `Dear ${p.name},`, '', intro, '', ...sorted.map(line), '', `Total: ${total}`, ...howToPay(p), '',
+      hello(p), '', intro, '', ...sorted.map(line), '', `Total: ${total}`, ...howToPay(p), '',
       'If you have already paid, please reply with the payment slip and ignore this reminder.', ...end(p.signature),
     ].join('\n'),
   };
@@ -72,7 +75,7 @@ export function monthlySummaryEmail(rows: DueRow[], today: string, p: MailParts)
   return {
     subject: `Your account summary for ${month}: ${total}`,
     body: [
-      `Dear ${p.name},`, '', `Here is your account summary for ${month}.`,
+      hello(p), '', `Here is your account summary for ${month}.`,
       ...(current.length ? ['', 'This month:', ...current.map(line)] : []),
       ...(earlier.length ? ['', 'Still open from earlier months:', ...earlier.map(line)] : []),
       '', `Total to pay: ${total}`, ...howToPay(p), '',
@@ -82,16 +85,19 @@ export function monthlySummaryEmail(rows: DueRow[], today: string, p: MailParts)
 }
 
 export function paymentLinkEmail(p: MailParts) {
-  return { subject: 'Payment details from Zenthoz Technologies', body: [`Dear ${p.name},`, '', 'Here are our payment details.', ...howToPay(p), '', 'Please reply with the payment slip once you have paid.', ...end(p.signature)].join('\n') };
+  return { subject: 'Payment details from Zenthoz Technologies', body: [hello(p), '', 'Here are our payment details.', ...howToPay(p), '', 'Please reply with the payment slip once you have paid.', ...end(p.signature)].join('\n') };
 }
 
-export function receiptEmail(rows: { amount: number; currency?: string | null; paid_date: string; invoice_number?: string | null }[], p: MailParts) {
+export function receiptEmail(rows: { amount: number; currency?: string | null; paid_date: string; invoice_number?: string | null; covers?: { label: string; month: string; pays: number; owed: number }[] }[], p: MailParts) {
   const one = rows.length === 1 ? rows[0] : null;
   return {
     subject: one ? `Payment received: ${money(one.amount, one.currency || 'LKR')}` : 'Payments received',
     body: [
-      `Dear ${p.name},`, '', 'Thank you. We have received your payment:', '',
-      ...rows.map((r) => `• ${money(r.amount, r.currency || 'LKR')} on ${fmtDate(r.paid_date.slice(0, 10))}${r.invoice_number ? ` for invoice ${r.invoice_number}` : ''}`),
+      hello(p), '', 'Thank you. We have received your payment:', '',
+      ...rows.flatMap((r) => [
+        `• ${money(r.amount, r.currency || 'LKR')} on ${fmtDate(r.paid_date.slice(0, 10))}${r.invoice_number ? ` for invoice ${r.invoice_number}` : ''}`,
+        ...(r.covers?.length ? ['It was used for:', ...r.covers.map((c) => `   ${c.label}, ${fmtMonth(c.month)}: ${money(c.pays)}${c.pays + 0.009 < c.owed ? ` (${money(c.owed - c.pays)} still to pay)` : ''}`)] : []),
+      ]),
       ...end(p.signature),
     ].join('\n'),
   };
@@ -118,14 +124,14 @@ export function contractEmail(contracts: ContractInfo[], p: MailParts) {
   ]);
   return {
     subject: contracts.length === 1 ? `Your contract with Zenthoz Technologies: ${contracts[0].contract_type}` : 'Your contracts with Zenthoz Technologies',
-    body: [`Dear ${p.name},`, '', contracts.length === 1 ? 'Here are the details of your contract with us.' : 'Here are the details of your contracts with us.', ...blocks, '', 'If you have any questions, just reply to this email.', ...end(p.signature)].join('\n'),
+    body: [hello(p), '', contracts.length === 1 ? 'Here are the details of your contract with us.' : 'Here are the details of your contracts with us.', ...blocks, '', 'If you have any questions, just reply to this email.', ...end(p.signature)].join('\n'),
   };
 }
 
 export function renewalEmail(c: ContractInfo, p: MailParts) {
   return {
     subject: `Your ${c.contract_type} contract ends on ${fmtDate(c.expiry_date)}`,
-    body: [`Dear ${p.name},`, '', `Your ${c.contract_type} contract with us ends on ${fmtDate(c.expiry_date)}.`, '', 'If you would like to continue, or change anything, just reply to this email and we will prepare the renewal.', ...end(p.signature)].join('\n'),
+    body: [hello(p), '', `Your ${c.contract_type} contract with us ends on ${fmtDate(c.expiry_date)}.`, '', 'If you would like to continue, or change anything, just reply to this email and we will prepare the renewal.', ...end(p.signature)].join('\n'),
   };
 }
 

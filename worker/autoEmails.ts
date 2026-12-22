@@ -3,6 +3,7 @@
 import type { Env } from './env';
 import { monthEnd, now, today } from './env';
 import { addDays, bankText, COLLECTABLE, setting } from './billing';
+import type { ReceiptLine } from '../src/lib/receive';
 import { mailSettings, sendEmail, UnsureError } from './email';
 import { autoSettings, monthlySummaryEmail, paymentReminderEmail, receiptEmail, renewalEmail, senderOf, type ContractInfo, type DueRow, type EmailSettings, type MailboxId, type PayLink } from '../src/lib/mailText';
 
@@ -13,6 +14,7 @@ export interface PlannedEmail {
   client_id: string;
   client: string;
   to: string;
+  cc?: string;
   mailbox: MailboxId;
   reason: string;
   subject: string;
@@ -26,9 +28,9 @@ export async function planAutoEmails(env: Env, email: EmailSettings) {
   const soonEnd = auto.before_due.on ? addDays(day, auto.before_due.days) : day;
   const until = [soonEnd, monthEnd()].sort().pop()!;
   const receiptsFrom = [auto.enabled_at ?? now(), `${addDays(day, -3)}T00:00:00Z`].sort().pop()!;
-  const [bank, clients, dues, links, contracts, receipts, logged] = await Promise.all([
+  const [bank, clients, dues, links, contracts, receipts, lumps, logged] = await Promise.all([
     setting<Record<string, string>>(env, 'bank'),
-    env.DB.prepare(`SELECT id, client_name, business_name, email FROM clients WHERE client_status = 'active' AND auto_emails = 1 ORDER BY client_name`).all<{ id: string; client_name: string; business_name: string | null; email: string | null }>(),
+    env.DB.prepare(`SELECT id, client_name, business_name, COALESCE(NULLIF(email_to,''), email) AS email, email_cc, email_greeting FROM clients WHERE client_status = 'active' AND auto_emails = 1 ORDER BY client_name`).all<{ id: string; client_name: string; business_name: string | null; email: string | null; email_cc: string | null; email_greeting: string | null }>(),
     env.DB.prepare(
       `SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, c.contract_type, c.client_id
        FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
@@ -42,18 +44,23 @@ export async function planAutoEmails(env: Env, email: EmailSettings) {
     ).bind(day, addDays(day, auto.renewal.days)).all<ContractInfo & { id: string; client_id: string }>(),
     env.DB.prepare(
       `SELECT ip.id, ip.amount, ip.paid_date, i.invoice_number, i.currency, COALESCE(ip.client_id, i.client_id) AS client_id
-       FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id WHERE ip.created_at >= ? ORDER BY ip.paid_date`,
+       FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id WHERE ip.created_at >= ? AND ip.receipt_id IS NULL ORDER BY ip.paid_date`,
     ).bind(receiptsFrom).all<{ id: string; amount: number; paid_date: string; invoice_number: string | null; currency: string; client_id: string }>(),
+    env.DB.prepare('SELECT id, client_id, amount, paid_date, breakdown FROM client_receipts WHERE created_at >= ? ORDER BY paid_date').bind(receiptsFrom).all<{ id: string; client_id: string; amount: number; paid_date: string; breakdown: string }>(),
     env.DB.prepare('SELECT key FROM email_auto_log WHERE created_at >= ?').bind(`${addDays(day, -400)}`).all<{ key: string }>(),
   ]);
   const done = new Set(logged.results.map((r) => r.key));
+  const received: (Parameters<typeof receiptEmail>[0][number] & { id: string; client_id: string })[] = [
+    ...receipts.results,
+    ...lumps.results.map((r) => ({ ...r, covers: JSON.parse(r.breakdown) as ReceiptLine[] })),
+  ];
   const emails: PlannedEmail[] = [];
   const missing: string[] = [];
 
   for (const cl of clients.results) {
     const mine = <T extends { client_id: string }>(rows: T[]) => rows.filter((r) => r.client_id === cl.id);
     const label = cl.business_name || cl.client_name;
-    const parts = (box: MailboxId) => ({ name: cl.client_name, links: mine(links.results), bank: bankText(bank), signature: senderOf(email, box).signature });
+    const parts = (box: MailboxId) => ({ name: cl.client_name, greeting: cl.email_greeting, links: mine(links.results), bank: bankText(bank), signature: senderOf(email, box).signature });
     const planned: Omit<PlannedEmail, 'client_id' | 'client' | 'to'>[] = [];
 
     // ── Payments: at most one email per client per day ──
@@ -79,7 +86,7 @@ export async function planAutoEmails(env: Env, email: EmailSettings) {
       planned.push({ keys: covered.filter((k) => !done.has(k)), mailbox: 'accounts', reason, ...paymentReminderEmail([...late, ...due, ...soon], day, parts('accounts')) });
     }
 
-    const paid = auto.receipt.on ? mine(receipts.results).filter((r) => !done.has(`paid:${r.id}`)) : [];
+    const paid = auto.receipt.on ? mine(received).filter((r) => !done.has(`paid:${r.id}`)) : [];
     if (paid.length) planned.push({ keys: paid.map((r) => `paid:${r.id}`), mailbox: 'accounts', reason: 'Payment received', ...receiptEmail(paid, parts('accounts')) });
 
     if (auto.renewal.on)
@@ -90,7 +97,7 @@ export async function planAutoEmails(env: Env, email: EmailSettings) {
 
     if (!planned.length) continue;
     if (!cl.email?.trim()) missing.push(label);
-    else emails.push(...planned.map((p) => ({ ...p, client_id: cl.id, client: label, to: cl.email!.trim() })));
+    else emails.push(...planned.map((p) => ({ ...p, client_id: cl.id, client: label, to: cl.email!.trim(), cc: cl.email_cc?.trim() || undefined })));
   }
   return { emails, missing };
 }
@@ -106,7 +113,7 @@ export async function runAutoEmails(env: Env) {
     const claimed = m.keys.filter((_, i) => claim[i].meta.changes > 0);
     if (!claimed.length) continue;
     try {
-      await sendEmail(env, 'Automatic', { mailbox: m.mailbox, to: m.to, subject: m.subject, text: m.body, client_id: m.client_id }, cfg);
+      await sendEmail(env, 'Automatic', { mailbox: m.mailbox, to: m.to, cc: m.cc, subject: m.subject, text: m.body, client_id: m.client_id }, cfg);
       sent++;
     } catch (e) {
       failed++;

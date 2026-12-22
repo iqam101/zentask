@@ -22,7 +22,7 @@ export async function decrypt(env: Env, value: string) {
   return new TextDecoder().decode(out);
 }
 
-export type SecretName = 'relay_key' | 'mailbox:accounts' | 'mailbox:services' | 'cloudflare_token';
+export type SecretName = 'relay_key' | 'mailbox:accounts' | 'mailbox:services' | 'cloudflare_token' | 'openrouter_key';
 
 /** The saved value, or '' when it is not set or can no longer be read. */
 export async function getSecret(env: Env, name: SecretName) {

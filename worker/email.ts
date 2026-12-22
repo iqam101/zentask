@@ -19,7 +19,9 @@ export interface SendEmailInput {
   text: string;
   client_id?: string | null;
   invoice_id?: string | null;
-  attachment?: { filename: string; content: string; type?: string } | null; // base64
+  attachments?: { filename: string; content: string; type?: string }[]; // base64
+  /** Invoices attached to an email that isn't about just one of them: they are marked as sent too */
+  invoice_ids?: string[];
 }
 
 /** The email may or may not have gone out (the connection dropped at the wrong moment). Never retry these automatically. */
@@ -107,8 +109,8 @@ export async function sendEmail(env: Env, by: string, input: SendEmailInput, cfg
   if (!to.length || ![...to, ...cc].every(isEmail)) throw new HttpError(400, 'Enter valid email address(es)');
   if (!input.subject?.trim()) throw new HttpError(400, 'Subject is required');
   if (!input.text?.trim()) throw new HttpError(400, 'The message is empty');
-  const content = input.attachment?.content?.replace(/^data:[^,]+,/, '');
-  if (content && content.length * 0.75 > MAX_ATTACHMENT) throw new HttpError(400, 'The attachment is larger than 10 MB');
+  const attachments = (input.attachments ?? []).filter((a) => a?.content).slice(0, 10).map((a) => ({ filename: a.filename || 'document.pdf', type: a.type || 'application/pdf', content: a.content.replace(/^data:[^,]*,/, '') }));
+  if (attachments.reduce((s, a) => s + a.content.length * 0.75, 0) > MAX_ATTACHMENT) throw new HttpError(400, 'The attachments are larger than 10 MB together');
 
   const { email, color } = cfg ?? (await mailSettings(env));
   const sender = senderOf(email, box);
@@ -124,7 +126,7 @@ export async function sendEmail(env: Env, by: string, input: SendEmailInput, cfg
     await callRelay(env, email.relay_url, {
       action: 'send', password, from: { name: sender.from_name, email: sender.from_email }, reply_to: sender.reply_to,
       to, cc, subject: input.subject.trim(), text: input.text, html: textToHtml(input.text, color),
-      attachments: content ? [{ filename: input.attachment!.filename || 'document.pdf', type: input.attachment!.type || 'application/pdf', content }] : [],
+      attachments,
     });
   } catch (err) {
     const message = (err as Error).message;
@@ -133,8 +135,8 @@ export async function sendEmail(env: Env, by: string, input: SendEmailInput, cfg
     throw new HttpError(err instanceof HttpError ? err.status : 502, `Email not sent: ${message}`);
   }
   const done = [log('sent', null)];
-  if (input.invoice_id)
-    done.push(env.DB.prepare(`UPDATE invoices SET sent_at = ?, status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END, updated_at = ? WHERE id = ?`).bind(now(), now(), input.invoice_id));
+  for (const id of new Set([input.invoice_id, ...(input.invoice_ids ?? []).slice(0, 10)]))
+    if (id) done.push(env.DB.prepare(`UPDATE invoices SET sent_at = ?, status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END, updated_at = ? WHERE id = ?`).bind(now(), now(), id));
   await env.DB.batch(done);
   return { ok: true };
 }

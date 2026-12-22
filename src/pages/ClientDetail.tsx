@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Building2, Check, CheckCircle2, Clock, Copy, CreditCard, DollarSign, ExternalLink, FilePlus2, FileText, Globe, Mail, MapPin, MessageCircle, MoreHorizontal, Pencil, Phone, Plus, RefreshCw, RotateCcw, Trash2, Wallet, X,
@@ -6,9 +6,10 @@ import {
 import { api, db } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { clientLabel, fmtDate, fmtMonth, money, monthKey, todayISO, waNumber } from '@/lib/format';
+import { pdfBase64 } from '@/lib/pdf';
 import { bankText, useSettings } from '@/lib/settings';
 import { createDraftInvoice, invoiceBalance, reminderWhatsApp } from '@/lib/invoice';
-import type { Client, Contract, Invoice, Payment, StripeLink } from '@/lib/types';
+import type { Client, Contract, Invoice, Payment, Receipt, StripeLink } from '@/lib/types';
 import { STRIPE_CATEGORIES } from '@/lib/types';
 
 const OPEN = ['pending', 'overdue', 'partial'];
@@ -19,6 +20,9 @@ import { contractEmail, monthlySummaryEmail, paymentLinkEmail, paymentReminderEm
 import { CrudList, RecordForm, type FieldDef } from '@/components/CrudList';
 import { ClientStatusButton } from '@/components/ClientStatus';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
+import { ClientLogo, LogoField } from '@/components/ClientLogo';
+import { InvoiceDocument } from '@/components/InvoiceDocument';
+import { ReceiptHistory, ReceivePaymentDialog } from '@/components/ReceivePayment';
 import { NewInvoiceDialog } from '@/components/NewInvoiceDialog';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
 
@@ -28,6 +32,7 @@ interface Overview {
   contracts: Contract[];
   payments: Payment[];
   invoices: Invoice[];
+  receipts: Receipt[];
   tasks: unknown[];
   notes: unknown[];
   stripe_links: StripeLink[];
@@ -81,6 +86,7 @@ export default function ClientDetail() {
   const { busy, run } = useAction();
   const nav = useNavigate();
   const settings = useSettings();
+  const docs = useRef(new Map<string, HTMLDivElement | null>());
 
   if (loading && !data) return <Spinner />;
   if (!data) return <Empty title="Client not found" />;
@@ -92,13 +98,13 @@ export default function ClientDetail() {
   const primaryLink = data.stripe_links.find((l) => l.custom_url || l.url);
   const stripeUrl = primaryLink ? primaryLink.custom_url || primaryLink.url || null : null;
 
-  const mailParts = (box: MailboxId) => ({ name: c.client_name, links: data.stripe_links, bank: settings ? bankText(settings.bank) : '', signature: senderOf(settings?.email, box).signature });
+  const mailParts = (box: MailboxId) => ({ name: c.client_name, greeting: c.email_greeting, links: data.stripe_links, bank: settings ? bankText(settings.bank) : '', signature: senderOf(settings?.email, box).signature });
   const activeContracts = data.contracts.filter((k) => k.is_active && (k.is_ongoing || !k.expiry_date || k.expiry_date.slice(0, 10) >= todayISO()));
   const emailTemplates = [
     ...(unpaid.length
       ? [
-          { label: 'Payment reminder', make: () => ({ ...paymentReminderEmail(unpaid, todayISO(), mailParts('accounts')), mailbox: 'accounts' as const }) },
-          { label: 'Monthly summary', make: () => ({ ...monthlySummaryEmail(unpaid, todayISO(), mailParts('accounts')), mailbox: 'accounts' as const }) },
+          { label: 'Payment reminder', withInvoices: true, make: () => ({ ...paymentReminderEmail(unpaid, todayISO(), mailParts('accounts')), mailbox: 'accounts' as const }) },
+          { label: 'Monthly summary', withInvoices: true, make: () => ({ ...monthlySummaryEmail(unpaid, todayISO(), mailParts('accounts')), mailbox: 'accounts' as const }) },
         ]
       : []),
     { label: 'Payment link and bank details', make: () => ({ ...paymentLinkEmail(mailParts('accounts')), mailbox: 'accounts' as const }) },
@@ -123,6 +129,7 @@ export default function ClientDetail() {
       {/* Header (V1: name and business on the left, actions on the right) */}
       <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-[#e6e1e9] pb-4">
         <Link to="/clients" className="rounded-lg p-2 text-ink-soft hover:bg-brand-50" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Link>
+        <ClientLogo url={c.logo_url} name={c.client_name} active={c.client_status === 'active'} className="h-12 w-12" />
         <div className="min-w-[200px] flex-1">
           <h1 className="text-2xl font-bold">{c.client_name}</h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-soft">
@@ -282,13 +289,29 @@ export default function ClientDetail() {
           </>
         }
       >
-        {editing && <RecordForm fields={CLIENT_FIELDS} value={editing} onChange={setEditing} />}
+        {editing && (
+          <>
+            <LogoField value={editing.logo_url} website={editing.website} name={editing.client_name ?? ''} onChange={(logo_url) => setEditing((v) => v && { ...v, logo_url })} />
+            <RecordForm fields={CLIENT_FIELDS} value={editing} onChange={setEditing} />
+          </>
+        )}
       </Modal>
 
+      {/* Full-size copies of the open invoices, so they can be attached as PDFs */}
+      {compose === 'email' && settings && (
+        <div style={{ position: 'fixed', left: -10000, top: 0 }} aria-hidden>
+          {openInvoices.map((i) => <InvoiceDocument key={i.id} ref={(el) => { docs.current.set(i.id, el); }} invoice={i} branding={settings.branding} />)}
+        </div>
+      )}
       <EmailDialog
         open={compose === 'email'}
         onClose={() => setCompose(null)}
+        client={c}
         clientId={c.id}
+        files={openInvoices.map((i) => {
+          const filename = `${i.invoice_number || 'Invoice'} - ${clientLabel(c)}.pdf`;
+          return { id: i.id, filename, on: false, invoiceId: i.id, get: () => pdfBase64(docs.current.get(i.id)!, filename) };
+        })}
         initial={{ to: c.email ?? '', subject: '', body: `Dear ${c.client_name},\n\n\n\n${senderOf(settings?.email, 'services').signature}`, mailbox: 'services' }}
         templates={emailTemplates}
         onSent={reload}
@@ -511,6 +534,11 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
   const [markPaid, setMarkPaid] = useState<Payment | null>(null);
   const [editPeriod, setEditPeriod] = useState<Record<string, any> | null>(null);
   const [remind, setRemind] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [receiving, setReceiving] = useState(params.get('receive') === '1');
+  useEffect(() => {
+    if (params.get('receive')) setParams({ tab: 'payments' }, { replace: true });
+  }, [params, setParams]);
   const [showPaid, setShowPaid] = useState(false);
   const [showUpcoming, setShowUpcoming] = useState(false);
   const [overdueOnly, setOverdueOnly] = useState(false);
@@ -563,6 +591,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
           <Toggle checked={overdueOnly} onChange={setOverdueOnly} label={<span className={cx('text-xs', overdue.length ? 'font-semibold text-red-600' : 'text-ink-soft')}>Overdue ({overdue.length})</span>} />
           {!overdueOnly && <Toggle checked={showPaid} onChange={setShowPaid} label={<span className="text-xs text-ink-soft">Show paid</span>} />}
           {!overdueOnly && upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Later months ({upcoming})</span>} />}
+          <Button size="sm" variant="success" icon={<Wallet className="h-3.5 w-3.5" />} onClick={() => setReceiving(true)}>Payment received</Button>
           <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={generate} loading={busy}>Create this month's dues</Button>
           {unpaid.length > 0 && <Button size="sm" variant="secondary" icon={<MessageCircle className="h-3.5 w-3.5" />} onClick={() => setRemind(true)}>Reminder</Button>}
         </div>
@@ -639,6 +668,9 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
         )}
         <p className="mt-2 text-xs text-ink-faint">Tick several months to send one combined invoice (e.g. SMM + web support). Use “Invoice” on a row for a single month.</p>
       </section>
+
+      <ReceiptHistory receipts={data.receipts} onChanged={onChanged} />
+      <ReceivePaymentDialog open={receiving} onClose={() => setReceiving(false)} clientId={c.id} clientName={clientLabel(c)} payments={data.payments} invoices={data.invoices} onDone={onChanged} />
 
       {/* Invoices */}
       <section>

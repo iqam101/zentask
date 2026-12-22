@@ -42,6 +42,18 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
 - The look follows V1 (`../ZentaskV1`): greeting header on every page, full-width pages, purple sidebar, row lists.
 - Admins are Iqam and Nabeel. Never commit passwords, tokens or `.dev.vars`.
 
+## One payment across many bills
+
+- `src/lib/receive.ts` decides what an amount pays (oldest first) for both the dialog and `worker/receipts.ts`; keep it the
+  only place. Each amount is one `client_receipts` row and one ledger entry; its parts are `invoice_payments.receipt_id`.
+- Undo a receipt as a whole. Invoices with no month linked are left out, because they may repeat a month already owed.
+
+## Plan Board, logos and AI
+
+- Plans are in `plans` (`src/pages/PlanBoard.tsx`). Client logos: files in `public/clients/`, or a small picture in
+  `clients.logo_url` (checked by `worker/logo.ts`).
+- The OpenRouter key is encrypted in `app_secrets` (`worker/ai.ts`). AI runs only when someone clicks an AI button.
+
 ## Google Drive
 
 - `worker/drive.ts` (`/api/drive/*`, admins only) and `src/pages/Drive.tsx`. One shared Google account, connected in
@@ -61,9 +73,12 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
   key made from `GOOGLE_CLIENT_SECRET`. Never put them in `settings`. Changing that secret means entering them again.
 - `worker/autoEmails.ts`: automatic emails, off until an admin turns them on. Each reason is claimed in
   `email_auto_log` before sending, so nothing goes out twice. Email texts are in `src/lib/mailText.ts`, shared by both sides.
+- Each client can have their own address, CC and greeting (`email_to`, `email_cc`, `email_greeting`), used by automatic emails too.
 - Never test against real clients. Use a local copy with changed client emails and a stand-in for the mail file.
 
 ## Cloudflare usage
 
+- Keep database use low: no writes when a page loads, no query without an index on a growing table, and write a row only
+  when it changes. The browser reuses page data for up to a minute (`src/lib/api.ts`); any change clears it.
 - `worker/usage.ts` reads Cloudflare's analytics with a token that only has Account Analytics: Read.
   When you add a table, add it to `PARTS` there.

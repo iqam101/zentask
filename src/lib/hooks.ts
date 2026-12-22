@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api';
+import { api, recent } from './api';
 
 /** Load JSON from the API; `reload()` refetches. */
 export function useApi<T>(path: string | null, deps: unknown[] = []) {
@@ -27,7 +27,14 @@ export function useApi<T>(path: string | null, deps: unknown[] = []) {
   }, [path, ...deps]);
 
   useEffect(() => {
-    reload();
+    const kept = path ? recent<T>(path) : null;
+    if (kept) {
+      seq.current++;
+      setData(kept);
+      setError(null);
+      setLoading(false);
+    } else reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
 
   return { data, setData, error, loading, reload };

@@ -9,7 +9,7 @@ import { saveSetting, useSettings } from '@/lib/settings';
 import { Badge, Button, Card, Field, Input, Modal, Spinner, Textarea, Toggle, useAction, useToast } from '@/components/ui';
 
 interface Status { can_store: boolean; relay_url: string; relay_downloaded: boolean; accounts: string | null; services: string | null; ready: boolean }
-interface Planned { client: string; to: string; mailbox: MailboxId; reason: string; subject: string; body: string }
+interface Planned { client: string; to: string; cc?: string; mailbox: MailboxId; reason: string; subject: string; body: string }
 
 const BOXES: { id: MailboxId; title: string; use: string }[] = [
   { id: 'accounts', title: 'Accounts mailbox', use: 'Invoices, payment reminders, payment links, monthly summaries and receipts' },
@@ -182,7 +182,7 @@ function Automatic({ v, setV, save, ready }: Pick<Part, 'v' | 'setV' | 'save'> &
             <p className="text-ink-soft">{plan.emails.length ? `${confirming ? 'As things stand, the next morning run will send' : 'With these settings, today would send'} ${plan.emails.length} email${plan.emails.length === 1 ? '' : 's'}. Nothing has been sent.` : 'Nothing is due to be sent today.'}</p>
             {plan.emails.map((e, i) => (
               <details key={i} className="rounded-lg border border-[#e6e1e9] px-3 py-2">
-                <summary className="cursor-pointer"><span className="font-medium">{e.client}</span> <Badge>{e.reason}</Badge><div className="break-all text-xs text-ink-faint">{e.subject} · to {e.to} · from {e.mailbox}@</div></summary>
+                <summary className="cursor-pointer"><span className="font-medium">{e.client}</span> <Badge>{e.reason}</Badge><div className="break-all text-xs text-ink-faint">{e.subject} · to {e.to}{e.cc && `, CC ${e.cc}`} · from {e.mailbox}@</div></summary>
                 <div className="mt-2 whitespace-pre-wrap break-words rounded bg-[#f5f3f6] p-3 text-ink-soft">{e.body}</div>
               </details>
             ))}

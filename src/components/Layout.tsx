@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  CheckSquare, Users, ListChecks, UserCheck, Building2, Table2, Wallet, Settings, LogOut, ExternalLink, Menu, HardDrive, ChevronLeft, ChevronRight,
+  CheckSquare, ClipboardList, Users, ListChecks, UserCheck, Building2, Table2, Wallet, Settings, LogOut, ExternalLink, Menu, HardDrive, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { DayHeader } from './DayHeader';
@@ -14,6 +14,7 @@ const NAV = [
   { to: '/', label: 'Dashboard', icon: CheckSquare, end: true },
   { to: '/clients', label: 'Clients', icon: Users },
   { to: '/tasks', label: 'Client Tasks', icon: ListChecks },
+  { to: '/plans', label: 'Plan Board', icon: ClipboardList },
   { to: '/team', label: 'Employees', icon: UserCheck },
   { to: '/company', label: 'Zenthoz', icon: Building2 },
   { to: 'crm', label: 'CRM', icon: Table2, external: true },

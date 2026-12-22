@@ -5,6 +5,7 @@ import { db } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { money, todayISO } from '@/lib/format';
 import type { Client, Contract, Payment } from '@/lib/types';
+import { ClientLogo, LogoField } from '@/components/ClientLogo';
 import { ClientStatusButton } from '@/components/ClientStatus';
 import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Spinner, Tabs, cx, useAction } from '@/components/ui';
 import { RecordForm, type FieldDef } from '@/components/CrudList';
@@ -17,6 +18,9 @@ export const CLIENT_FIELDS: FieldDef[] = [
   { key: 'phone_number', label: 'Phone' },
   { key: 'phone_whatsapp', label: 'WhatsApp number', hint: 'With country code, e.g. 94771234567' },
   { key: 'email', label: 'Email (for invoices)', type: 'email' },
+  { key: 'email_to', label: 'Send emails to (if different)', hint: 'Used instead of the email above. Separate several with commas' },
+  { key: 'email_cc', label: 'Always CC', hint: 'Separate several with commas' },
+  { key: 'email_greeting', label: 'Email greeting', placeholder: 'Dear Ms Perera,', hint: 'First line of every email. Empty uses the contact name' },
   { key: 'website', label: 'Website', type: 'url' },
   { key: 'client_type', label: 'Client type', type: 'select', required: true, hint: 'Always Recurring while they have Maintenance or another automatic contract', options: [{ value: 'recurring', label: 'Recurring' }, { value: 'one_time', label: 'One-time' }] },
   { key: 'auto_emails', label: 'Automatic emails', type: 'toggle', placeholder: 'Reminders and monthly summaries, when they are on in Settings' },
@@ -137,7 +141,12 @@ export default function Clients() {
           </>
         }
       >
-        {creating && <RecordForm fields={CLIENT_FIELDS} value={creating} onChange={setCreating} />}
+        {creating && (
+          <>
+            <LogoField value={creating.logo_url} website={creating.website} name={creating.client_name ?? ''} onChange={(logo_url) => setCreating((v) => v && { ...v, logo_url })} />
+            <RecordForm fields={CLIENT_FIELDS} value={creating} onChange={setCreating} />
+          </>
+        )}
       </Modal>
     </div>
   );
@@ -159,7 +168,7 @@ function ClientSection({ title, note, clients, contracts, owed, onChanged }: { t
           const due = owed.get(c.id) ?? 0;
           return (
             <div key={c.id} className={cx('card group relative flex items-center gap-4 p-4 transition-shadow hover:shadow-medium', !active && 'bg-[#faf9fb]')}>
-              <div className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-semibold', active ? 'bg-brand-700/10 text-brand-700' : 'bg-gray-200 text-gray-500')}>{c.client_name.slice(0, 1).toUpperCase()}</div>
+              <ClientLogo url={c.logo_url} name={c.client_name} active={active} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Link to={`/clients/${c.id}`} className="font-semibold after:absolute after:inset-0 group-hover:text-brand-700">{c.client_name}</Link>

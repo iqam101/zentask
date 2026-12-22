@@ -24,6 +24,10 @@ export interface Client {
   client_type: 'recurring' | 'one_time';
   client_status: 'active' | 'inactive';
   auto_emails?: number;
+  logo_url?: string | null;
+  email_to?: string | null;
+  email_cc?: string | null;
+  email_greeting?: string | null;
   created_at: string;
 }
 
@@ -120,6 +124,18 @@ export interface InvoicePayment {
   method: string;
   reference?: string | null;
   note?: string | null;
+  receipt_id?: string | null;
+}
+
+/** One amount received from a client and what it covered. */
+export interface Receipt {
+  id: string;
+  amount: number;
+  paid_date: string;
+  method: string;
+  reference: string | null;
+  note: string | null;
+  breakdown: import('./receive').ReceiptLine[];
 }
 
 export interface StripeLink {

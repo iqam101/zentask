@@ -9,6 +9,7 @@ import ClientDetail from './pages/ClientDetail';
 import Accounts from './pages/Accounts';
 import InvoicePage from './pages/InvoicePage';
 import Tasks from './pages/Tasks';
+import PlanBoard from './pages/PlanBoard';
 import Team from './pages/Team';
 import Company from './pages/Company';
 import DrivePage from './pages/Drive';
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/accounts" element={<PageBody><Accounts /></PageBody>} />
         <Route path="/accounts/invoices/:id" element={<PageBody><InvoicePage /></PageBody>} />
         <Route path="/tasks" element={<PageBody><Tasks /></PageBody>} />
+        <Route path="/plans" element={<PageBody><PlanBoard /></PageBody>} />
         <Route path="/team" element={<PageBody><Team /></PageBody>} />
         <Route path="/company" element={<PageBody><Company /></PageBody>} />
         <Route path="/drive" element={<PageBody><DrivePage /></PageBody>} />

@@ -24,7 +24,9 @@ Browser ──> Worker "zentask" (wrangler.jsonc)
 | **Recurring billing** | Contracts marked *Recurring* get their next billing period automatically; *Monthly invoice* (on for social media) also prepares a draft invoice for each new month. A daily cron (06:00 Sri Lanka) does this; *Create this month's dues* runs it on demand. |
 | **Part payments** | *Record payment → Part payment*: enter what the client paid. The amount is spread over the invoice lines in order, the matching months are marked paid/part-paid, a ledger income row is added, and a **balance invoice** is drafted for what's left with a note of what was received and when. The original is closed as "Balance moved". Undo works by deleting the balance invoice and then the payment. |
 | **Tasks / Team / Company** | Tasks (internal and per client), employees and projects, quick notepads, links, service packages, reviews, goals, company documents. |
-| **Settings** | Change your name / email / password, add or reset admins, branding & bank details, invoice numbering, email mailboxes and automatic emails, Google Drive, Cloudflare usage. |
+| **Plan Board** | What to do next, the expected outcome, steps and progress. Drag plans between To do next, In progress, On hold and Done. |
+| **Payment received** | Enter one amount from a client; it pays their bills oldest first and shows what is still pending. Can be undone. |
+| **Settings** | Change your name / email / password, add or reset admins, branding & bank details, invoice numbering, email mailboxes and automatic emails, Google Drive, AI (OpenRouter key), Cloudflare usage. |
 
 Removed from V1: AI chat & AI tab, Gmail, the moving pet, the terminal banner, Google Drive browser, leads sheets,
 flashboards, personal finance pages.
@@ -120,6 +122,8 @@ worker/index.ts      API routes (auth, admins, settings, dashboard, clients, rec
 worker/billing.ts    invoice totals, part-payment allocation, balance invoices, monthly dues
 worker/crud.ts       whitelisted table CRUD (columns read from the schema)
 worker/auth.ts       PBKDF2 passwords, HttpOnly session cookie
+worker/receipts.ts   one client payment across many bills
+worker/ai.ts         OpenRouter key and AI drafts
 worker/email.ts      Hostinger email (accounts@, services@) + message log
 src/pages/           Dashboard, Clients, ClientDetail, Accounts, InvoicePage, Tasks, Team, Company, Settings
 src/components/      UI kit, Ledger, InvoiceDocument (A4), Email/WhatsApp dialogs, RecordPayment

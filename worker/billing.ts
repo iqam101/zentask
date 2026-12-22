@@ -54,6 +54,7 @@ export function computeTotals(items: LineItem[], discount = 0, taxPercent = 0) {
 export function allocate(items: LineItem[], subtotal: number, total: number, paid: number): LineItem[] {
   const factor = subtotal > 0 ? total / subtotal : 1;
   let left = round2(paid);
+  if (left <= 0) return items.map((li) => ({ ...li, amount_paid: 0 }));
   return items.map((li) => {
     const due = round2(lineTotal(li) * factor);
     const take = round2(Math.min(due, Math.max(0, left)));
@@ -143,7 +144,7 @@ async function linkPayments(env: Env, inv: Invoice) {
     return;
   }
   for (const pid of ids) {
-    await env.DB.prepare('UPDATE payments SET invoice_id = ?, updated_at = ? WHERE id = ?').bind(inv.id, now(), pid).run();
+    await env.DB.prepare('UPDATE payments SET invoice_id = ?, updated_at = ? WHERE id = ? AND invoice_id IS NOT ?').bind(inv.id, now(), pid, inv.id).run();
   }
 }
 
@@ -153,17 +154,19 @@ export async function syncPaymentRows(env: Env, paymentIds: string[]) {
   if (!unique.length) return;
   const res = await env.DB.prepare(
     `SELECT id, line_items, subtotal, total, invoice_date FROM invoices
-     WHERE doc_type = 'invoice' AND status != 'void' AND line_items LIKE ?`,
+     WHERE doc_type = 'invoice' AND status != 'void' AND line_items LIKE '%payment_id%'
+       AND (client_id IN (SELECT c.client_id FROM payments p JOIN contracts c ON c.id = p.contract_id WHERE p.id IN (SELECT value FROM json_each(?1)))
+         OR id IN (SELECT invoice_id FROM payments WHERE id IN (SELECT value FROM json_each(?1))))`,
   )
-    .bind('%payment_id%')
+    .bind(JSON.stringify(unique))
     .all<{ id: string; line_items: string; subtotal: number; total: number; invoice_date: string }>();
   const lastPaid = await env.DB.prepare(
-    `SELECT invoice_id, MAX(paid_date) AS d FROM invoice_payments GROUP BY invoice_id`,
-  ).all<{ invoice_id: string; d: string }>();
+    `SELECT invoice_id, MAX(paid_date) AS d FROM invoice_payments WHERE invoice_id IN (SELECT value FROM json_each(?)) GROUP BY invoice_id`,
+  ).bind(JSON.stringify(res.results.map((r) => r.id))).all<{ invoice_id: string; d: string }>();
   const paidDate = new Map(lastPaid.results.map((r) => [r.invoice_id, r.d]));
 
   for (const pid of unique) {
-    const pay = await env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(pid).first<{ amount: number; manual_paid: number; paid_date: string | null; due_date: string; status: string; is_free: number }>();
+    const pay = await env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(pid).first<{ amount: number; amount_paid: number; manual_paid: number; paid_date: string | null; due_date: string; status: string; is_free: number }>();
     if (!pay || pay.is_free) continue;
     let rawPaid = Number(pay.manual_paid) || 0;
     let full = false;
@@ -184,8 +187,10 @@ export async function syncPaymentRows(env: Env, paymentIds: string[]) {
     }
     rawPaid = round2(Math.min(rawPaid, pay.amount));
     const status = full || rawPaid + 0.009 >= pay.amount ? 'paid' : rawPaid > 0 ? 'partial' : pay.due_date < today() ? 'overdue' : 'pending';
+    const next = { paid: full ? pay.amount : rawPaid, date: status === 'paid' || status === 'partial' ? date : null };
+    if (next.paid === pay.amount_paid && status === pay.status && next.date === pay.paid_date) continue; // nothing to write
     await env.DB.prepare('UPDATE payments SET amount_paid = ?, status = ?, paid_date = ?, updated_at = ? WHERE id = ?')
-      .bind(full ? pay.amount : rawPaid, status, status === 'paid' || status === 'partial' ? date : null, now(), pid)
+      .bind(next.paid, status, next.date, now(), pid)
       .run();
   }
 }
@@ -198,6 +203,7 @@ export interface RecordPaymentInput {
   note?: string;
   add_to_ledger?: boolean;
   create_balance_invoice?: boolean;
+  receipt_id?: string; // set when it is part of one larger payment (worker/receipts.ts)
 }
 
 /** Record money received against an invoice. When it doesn't cover the balance, the unpaid part
@@ -241,6 +247,7 @@ export async function recordPayment(env: Env, user: SessionUser, invoiceId: stri
     reference: input.reference,
     note: input.note,
     ledger_entry_id: ledgerId,
+    receipt_id: input.receipt_id,
     created_by: user.name,
   });
 
@@ -325,8 +332,9 @@ export async function createBalanceInvoice(env: Env, user: SessionUser, invoiceI
 
 /** Undo a recorded payment (only while its invoice's balance hasn't been carried forward). */
 export async function deleteInvoicePayment(env: Env, paymentId: string) {
-  const ip = await env.DB.prepare('SELECT * FROM invoice_payments WHERE id = ?').bind(paymentId).first<{ invoice_id: string; ledger_entry_id: string | null }>();
+  const ip = await env.DB.prepare('SELECT * FROM invoice_payments WHERE id = ?').bind(paymentId).first<{ invoice_id: string; ledger_entry_id: string | null; receipt_id: string | null }>();
   if (!ip) throw new HttpError(404, 'Payment not found');
+  if (ip.receipt_id) throw new HttpError(400, 'This is part of one larger payment. Undo it on the client\'s Payments tab, under Payments received.');
   const inv = await getRow<Invoice>(env, 'invoices', ip.invoice_id);
   if (inv?.balance_invoice_id) throw new HttpError(400, 'Delete the balance invoice first, then remove this payment.');
   await env.DB.prepare('DELETE FROM invoice_payments WHERE id = ?').bind(paymentId).run();
@@ -334,7 +342,7 @@ export async function deleteInvoicePayment(env: Env, paymentId: string) {
   if (inv) await refreshInvoicePaid(env, inv);
 }
 
-async function refreshInvoicePaid(env: Env, inv: Invoice) {
+export async function refreshInvoicePaid(env: Env, inv: Invoice) {
   const sum = await env.DB.prepare('SELECT COALESCE(SUM(amount),0) AS s FROM invoice_payments WHERE invoice_id = ?').bind(inv.id).first<{ s: number }>();
   const paid = round2(sum?.s ?? 0);
   const items = allocate(inv.line_items, inv.subtotal, inv.total, paid);

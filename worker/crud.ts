@@ -23,6 +23,8 @@ export const TABLES: Record<string, { prefix: string; order: string; json?: stri
   employees: { prefix: 'em_', order: 'employee_name ASC' },
   employee_payments: { prefix: 'ep_', order: 'payment_date DESC' },
   employee_projects: { prefix: 'epj_', order: 'is_completed ASC, deadline ASC' },
+  client_receipts: { prefix: 'rc_', order: 'paid_date DESC, created_at DESC', json: ['breakdown'], readOnly: true },
+  plans: { prefix: 'pl_', order: 'created_at ASC', json: ['steps'] },
   tasks: { prefix: 'tk_', order: 'is_completed ASC, due_date IS NULL, due_date ASC, created_at DESC' },
   quotation_packages: { prefix: 'pk_', order: 'category ASC, name ASC', json: ['included_items'] },
   important_links: { prefix: 'lk_', order: 'category ASC, title ASC' },

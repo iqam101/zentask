@@ -124,7 +124,7 @@ export default function InvoicePage() {
     }, 'Invoice created from quotation');
 
   const mailbox = inv.doc_type === 'quotation' ? 'services' : 'accounts';
-  const emailDraft = invoiceEmail(inv, senderOf(settings.email, mailbox).signature);
+  const emailDraft = invoiceEmail(inv, senderOf(settings.email, mailbox).signature, client?.email_greeting);
   const clientLinks = links.filter((l) => l.url);
 
   const actions = (
@@ -378,11 +378,11 @@ export default function InvoicePage() {
       <EmailDialog
         open={dialog === 'email'}
         onClose={() => setDialog(null)}
+        client={client}
         initial={{ to: inv.client_snapshot?.email || client?.email || '', subject: emailDraft.subject, body: emailDraft.body, mailbox }}
         clientId={inv.client_id}
         invoiceId={inv.id}
-        attachmentName={fileName}
-        getAttachment={() => pdfBase64(pdfRef.current!, fileName)}
+        files={[{ id: inv.id, filename: fileName, on: true, get: () => pdfBase64(pdfRef.current!, fileName) }]}
         onSent={reload}
       />
       <WhatsAppDialog

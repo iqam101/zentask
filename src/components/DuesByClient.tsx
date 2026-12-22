@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ChevronDown, FilePlus2, FileText, MessageSquare, Phone } from 'lucide-react';
+import { CheckCircle2, ChevronDown, FilePlus2, FileText, MessageSquare, Phone, Wallet } from 'lucide-react';
 import { api, db } from '@/lib/api';
 import { clientLabel, fmtDate, fmtMonth, lateLabel, money, waNumber } from '@/lib/format';
 import { createDraftInvoice, reminderWhatsApp } from '@/lib/invoice';
@@ -119,6 +119,7 @@ export function DuesByClient({ rows, onChanged }: { rows: Payment[]; onChanged: 
                       Invoice {notInvoiced.length === g.rows.length ? 'all' : `the ${notInvoiced.length} not invoiced`}
                     </Button>
                   )}
+                  <Link to={`/clients/${g.id}?tab=payments&receive=1`} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-700 px-2.5 text-xs font-medium text-white hover:bg-brand-800"><Wallet className="h-3.5 w-3.5" />Payment received</Link>
                   <Link to={`/clients/${g.id}?tab=payments`} className="inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-medium text-brand-700 hover:bg-brand-50">Open client</Link>
                 </div>
               </div>
