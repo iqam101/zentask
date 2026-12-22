@@ -99,7 +99,7 @@ export function NewInvoiceDialog({
       isQuote || !ov
         ? []
         : ov.payments
-            .filter((p) => OPEN.includes(p.status) && !p.invoice_id && periodMonth(p) < month)
+            .filter((p) => OPEN.includes(p.status) && !p.out_of_term && !p.invoice_id && periodMonth(p) < month)
             .filter((p) => !rows.some((r) => r.period?.id === p.id))
             .sort((a, b) => periodMonth(a).localeCompare(periodMonth(b))),
     [ov, month, rows, isQuote],

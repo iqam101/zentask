@@ -11,7 +11,7 @@ export default function Team() {
   return (
     <div>
       <PageHeader title="Employees" subtitle="Employees, interns and their projects. Salary payments live in Accounts → Payroll." />
-      <Tabs<Tab> className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'people', label: 'People' }, { value: 'projects', label: 'Projects' }]} />
+      <Tabs<Tab> full className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'people', label: 'People' }, { value: 'projects', label: 'Projects' }]} />
       {tab === 'people' && (
         <CrudList
           table="employees"

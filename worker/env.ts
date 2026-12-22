@@ -16,7 +16,8 @@ export interface SessionUser {
 export type AppEnv = { Bindings: Env; Variables: { user: SessionUser } };
 
 export const now = () => new Date().toISOString();
-export const today = () => new Date().toISOString().slice(0, 10);
+/** Today's date in Sri Lanka (UTC+5:30), so dues turn overdue at local midnight. */
+export const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 export const uid = (prefix = '') =>
   prefix + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
 

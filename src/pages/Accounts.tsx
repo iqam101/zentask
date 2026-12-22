@@ -10,6 +10,7 @@ import { STRIPE_CATEGORIES } from '@/lib/types';
 import { Ledger } from '@/components/Ledger';
 import { NewInvoiceDialog } from '@/components/NewInvoiceDialog';
 import { CrudList } from '@/components/CrudList';
+import { DuesByClient } from '@/components/DuesByClient';
 import { MarkPaidDialog } from './ClientDetail';
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Stat, StatusBadge, Tabs, cx, useAction, useToast } from '@/components/ui';
 
@@ -21,7 +22,7 @@ export default function Accounts() {
   return (
     <div>
       <PageHeader title="Accounts" subtitle="Ledger, invoices, client payments and payment links" />
-      <Tabs<Tab>
+      <Tabs<Tab> full
         className="mb-4"
         value={tab}
         onChange={(t) => setParams({ tab: t }, { replace: true })}
@@ -135,7 +136,6 @@ function Receivables() {
   }, [data]);
 
   const total = (data ?? []).reduce((s, p) => s + (p.status === 'paid' ? p.amount : p.amount - (p.amount_paid || 0)), 0);
-  const overdue = (data ?? []).filter((p) => p.status === 'overdue');
 
   const generate = () =>
     run(async () => {
@@ -167,15 +167,16 @@ function Receivables() {
       </Card>
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <Tabs value={status} onChange={(v) => { setStatus(v); setSelected(new Set()); }} tabs={[{ value: 'open', label: 'To collect' }, { value: 'paid', label: 'Paid' }, { value: '', label: 'All' }]} />
+        <Tabs value={status} onChange={(v) => { setStatus(v); setSelected(new Set()); }} tabs={[{ value: 'open', label: 'Due now' }, { value: 'paid', label: 'Paid' }, { value: '', label: 'All' }]} />
         <div className="ml-auto text-sm text-ink-soft">
-          {status === 'open' ? 'Owed' : 'Total'}: <strong className="tabular text-ink">{money(total)}</strong>
-          {status === 'open' && overdue.length > 0 && <span className="ml-2 text-red-600">{overdue.length} overdue</span>}
+          {status === 'open' ? 'Total due now' : 'Total'}: <strong className="tabular text-ink">{money(total)}</strong>
         </div>
       </div>
 
       {loading && !data ? <Spinner /> : groups.length === 0 ? (
-        <Card><Empty title={status === 'open' ? 'Nothing to collect' : 'No records'} /></Card>
+        <Card><Empty title={status === 'open' ? 'Nothing is due' : 'No records'} /></Card>
+      ) : status === 'open' ? (
+        <DuesByClient rows={data ?? []} onChanged={reload} />
       ) : (
         <div className="space-y-3">
           {groups.map((g) => {

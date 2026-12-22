@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, Copy, CreditCard, ExternalLink, FilePlus2, FileText, Globe, Mail, MessageCircle, MoreHorizontal, Pencil, Phone, Plus, RefreshCw, RotateCcw, Trash2, Wallet, X,
+  ArrowLeft, Building2, Check, CheckCircle2, Clock, Copy, CreditCard, DollarSign, ExternalLink, FilePlus2, FileText, Globe, Mail, MapPin, MessageCircle, MoreHorizontal, Pencil, Phone, Plus, RefreshCw, RotateCcw, Trash2, Wallet, X,
 } from 'lucide-react';
 import { api, db } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
@@ -12,10 +12,11 @@ import type { Client, Contract, Invoice, Payment, StripeLink } from '@/lib/types
 import { STRIPE_CATEGORIES } from '@/lib/types';
 
 const OPEN = ['pending', 'overdue', 'partial'];
-/** Billing periods due by the end of this month (V1 pre-created some periods years ahead). */
-const dueByNow = (p: Payment) => (p.due_date || '').slice(0, 7) <= monthKey();
+/** Due today or earlier, and inside the contract's dates (V1 pre-created some periods years ahead). */
+const dueByNow = (p: Payment) => p.due_date <= todayISO() && !p.out_of_term;
 import { CLIENT_FIELDS } from './Clients';
 import { CrudList, RecordForm, type FieldDef } from '@/components/CrudList';
+import { ClientStatusButton } from '@/components/ClientStatus';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
 import { NewInvoiceDialog } from '@/components/NewInvoiceDialog';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
@@ -105,34 +106,35 @@ export default function ClientDetail() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-4 flex items-start gap-3">
-        <Link to="/clients" className="mt-1 rounded-lg p-1.5 text-ink-soft hover:bg-brand-50" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Link>
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-lg font-semibold text-brand-800">{clientLabel(c).slice(0, 1).toUpperCase()}</div>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xl md:text-2xl font-semibold tracking-tight">{clientLabel(c)}</h1>
-          <div className="flex flex-wrap items-center gap-1.5 text-sm text-ink-soft">
-            {c.business_name && <span>{c.client_name}{c.designation ? `, ${c.designation}` : ''}</span>}
-            <Badge tone={c.client_type === 'recurring' ? 'brand' : 'gray'}>{c.client_type === 'recurring' ? 'Recurring' : 'One-time'}</Badge>
+      {/* Header (V1: name and business on the left, actions on the right) */}
+      <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-[#e6e1e9] pb-4">
+        <Link to="/clients" className="rounded-lg p-2 text-ink-soft hover:bg-brand-50" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Link>
+        <div className="min-w-[200px] flex-1">
+          <h1 className="text-2xl font-bold">{c.client_name}</h1>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-soft">
+            {c.business_name && <span className="inline-flex items-center gap-1"><Building2 className="h-4 w-4" />{c.business_name}</span>}
+            <Badge>{c.client_type === 'recurring' ? 'Recurring' : 'One-time'}</Badge>
             <StatusBadge status={c.client_status} />
           </div>
         </div>
-        <Button variant="secondary" size="icon" onClick={() => setEditing({ ...c })} aria-label="Edit client"><Pencil className="h-4 w-4" /></Button>
+        <div className="flex flex-wrap gap-2">
+          <Button icon={<MessageCircle className="h-4 w-4" />} onClick={() => setCompose('whatsapp')} disabled={!waNumber(c.phone_whatsapp || c.phone_number)}>WhatsApp</Button>
+          <Button variant="secondary" icon={<Mail className="h-4 w-4" />} onClick={() => setCompose('email')}>Email</Button>
+          <Button variant="secondary" icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setNewDoc('invoice')}>New invoice</Button>
+          <Button variant="secondary" icon={<FileText className="h-4 w-4" />} onClick={() => setNewDoc('quotation')}>Quotation</Button>
+          <Button variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditing({ ...c })}>Edit</Button>
+          <ClientStatusButton client={c} onChanged={reload} />
+        </div>
       </div>
-
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Button variant="success" size="sm" icon={<MessageCircle className="h-4 w-4" />} onClick={() => setCompose('whatsapp')} disabled={!waNumber(c.phone_whatsapp || c.phone_number)}>WhatsApp</Button>
-        <Button variant="secondary" size="sm" icon={<Mail className="h-4 w-4" />} onClick={() => setCompose('email')}>Email</Button>
-        {c.phone_number && <a href={`tel:${c.phone_number}`}><Button variant="secondary" size="sm" icon={<Phone className="h-4 w-4" />}>Call</Button></a>}
-        <Button variant="secondary" size="sm" icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setNewDoc('invoice')}>New invoice</Button>
-        <Button variant="secondary" size="sm" icon={<FileText className="h-4 w-4" />} onClick={() => setNewDoc('quotation')}>Quotation</Button>
-      </div>
+      {c.client_status !== 'active' && (
+        <p className="mb-4 rounded-lg border border-[#e6e1e9] bg-[#faf9fb] px-4 py-3 text-sm text-ink-soft">This client is deactivated: no new dues or invoices are created, and their payments are left out of the dashboard totals.</p>
+      )}
       <NewInvoiceDialog open={!!newDoc} docType={newDoc ?? 'invoice'} client={c} onClose={() => setNewDoc(null)} />
 
       {(owed > 0 || invoiceOwed > 0) && (
         <div className="mb-4 grid grid-cols-2 gap-3">
           <button onClick={() => setTab('payments')} className="card p-3 text-left hover:border-brand-300">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-ink-faint">Unpaid periods</div>
+            <div className="text-[11px] font-medium uppercase tracking-wider text-ink-faint">Due now</div>
             <div className="text-lg font-semibold tabular text-red-600">{money(owed)}</div>
             <div className="text-xs text-ink-faint">{unpaid.length} billing period{unpaid.length === 1 ? '' : 's'}</div>
           </button>
@@ -144,7 +146,7 @@ export default function ClientDetail() {
         </div>
       )}
 
-      <Tabs<Tab>
+      <Tabs<Tab> full
         className="mb-4"
         value={tab}
         onChange={setTab}
@@ -288,56 +290,108 @@ export default function ClientDetail() {
   );
 }
 
-// ───────────── Overview ─────────────
+// ───────────── Overview (V1: client information left, payments and contracts right) ─────────────
 function OverviewTab({ data, onChanged }: { data: Overview; onChanged: () => void }) {
   const c = data.client;
   const socials = (['website', 'facebook', 'instagram', 'linkedin', 'gmb', 'tiktok', 'youtube'] as const).filter((k) => c[k]);
+  const left = (p: Payment) => p.amount - (p.amount_paid || 0);
+  const byDue = (a: Payment, b: Payment) => a.due_date.localeCompare(b.due_date);
+  const due = data.payments.filter((p) => OPEN.includes(p.status) && dueByNow(p)).sort(byDue);
+  const next = data.payments.filter((p) => OPEN.includes(p.status) && !p.out_of_term && !dueByNow(p)).sort(byDue);
+  const paid = data.payments.filter((p) => p.status === 'paid').sort((a, b) => (b.paid_date ?? '').localeCompare(a.paid_date ?? ''));
+  const services = data.contracts.filter((x) => x.is_active);
+  const contact = 'flex items-start gap-2 text-sm hover:text-brand-700';
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <Card className="p-4 lg:col-span-2">
-        <h3 className="mb-3 text-sm font-semibold">Contact</h3>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-          <Info label="Contact" value={c.client_name + (c.designation ? ` (${c.designation})` : '')} />
-          <Info label="Business" value={c.business_name} />
-          <Info label="Phone" value={c.phone_number && <a className="text-brand-700 hover:underline" href={`tel:${c.phone_number}`}>{c.phone_number}</a>} />
-          <Info label="WhatsApp" value={c.phone_whatsapp && <a className="text-brand-700 hover:underline" target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(c.phone_whatsapp)}`}>{c.phone_whatsapp}</a>} />
-          <Info label="Email" value={c.email && <a className="text-brand-700 hover:underline break-all" href={`mailto:${c.email}`}>{c.email}</a>} />
-          <Info label="Nature of business" value={c.nature_of_business} />
-          <Info label="Address" value={c.business_address} />
-          <Info label="First meeting" value={fmtDate(c.initial_meeting_date)} />
-          <Info label="Drive folder" value={c.client_info_drive && <a className="text-brand-700 hover:underline" target="_blank" rel="noreferrer" href={c.client_info_drive}>Open folder</a>} />
-          <Info label="Products / services" value={c.products_services} />
-        </dl>
-        {c.about && <div className="mt-4 whitespace-pre-wrap rounded-lg bg-[#f5f3f6] p-3 text-sm text-ink-soft">{c.about}</div>}
-        {socials.length > 0 && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {socials.map((k) => (
-              <a key={k} href={c[k]!.startsWith('http') ? c[k]! : `https://${c[k]}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full border border-[#e6e1e9] px-3 py-1 text-xs capitalize hover:bg-brand-50">
-                <Globe className="h-3 w-3" />{k === 'gmb' ? 'Google Business' : k}
-              </a>
-            ))}
+    <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
+      <div className="space-y-4 lg:space-y-6">
+        <Card className="p-5">
+          <h3 className="mb-4 text-lg font-semibold">Client Information</h3>
+          <dl className="space-y-3 text-sm">
+            <Info label="Designation" value={c.designation} />
+            <Info label="Nature of business" value={c.nature_of_business} />
+            <Info label="Products / services" value={c.products_services} />
+            <Info label="First meeting" value={fmtDate(c.initial_meeting_date)} />
+          </dl>
+          <div className="mt-4 space-y-2 border-t border-[#e6e1e9] pt-4">
+            {c.phone_number && <a className={contact} href={`tel:${c.phone_number}`}><Phone className="mt-0.5 h-4 w-4 shrink-0 text-ink-faint" />{c.phone_number}</a>}
+            {c.phone_whatsapp && <a className={contact} target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(c.phone_whatsapp)}`}><MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-ink-faint" />{c.phone_whatsapp}</a>}
+            {c.email && <a className={cx(contact, 'break-all')} href={`mailto:${c.email}`}><Mail className="mt-0.5 h-4 w-4 shrink-0 text-ink-faint" />{c.email}</a>}
+            {c.business_address && <div className="flex items-start gap-2 text-sm"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-faint" /><span className="whitespace-pre-wrap">{c.business_address}</span></div>}
+            {c.client_info_drive && <a className={contact} target="_blank" rel="noreferrer" href={c.client_info_drive}><ExternalLink className="mt-0.5 h-4 w-4 shrink-0 text-ink-faint" />Client drive folder</a>}
           </div>
-        )}
-      </Card>
-      <div className="space-y-4">
-        <StripeLinksCard data={data} onChanged={onChanged} />
-        <Card className="p-4">
-          <h3 className="mb-2 text-sm font-semibold">Active services</h3>
-          {data.contracts.filter((x) => x.is_active).length === 0 ? (
-            <p className="text-sm text-ink-soft">No active contracts.</p>
-          ) : (
-            <ul className="space-y-2">
-              {data.contracts.filter((x) => x.is_active).map((x) => (
-                <li key={x.id} className="flex items-center justify-between text-sm">
-                  <span>{x.contract_type}</span>
-                  <span className="tabular text-ink-soft">{money(x.payment_amount)}<span className="text-xs">/{x.billing_frequency === 'monthly' ? 'mo' : x.billing_frequency}</span></span>
-                </li>
+          {c.about && <div className="mt-4 whitespace-pre-wrap rounded-lg bg-[#f5f3f6] p-3 text-sm text-ink-soft">{c.about}</div>}
+          {socials.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {socials.map((k) => (
+                <a key={k} href={c[k]!.startsWith('http') ? c[k]! : `https://${c[k]}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full border border-[#e6e1e9] px-3 py-1 text-xs capitalize hover:bg-brand-50">
+                  <Globe className="h-3 w-3" />{k === 'gmb' ? 'Google Business' : k}
+                </a>
               ))}
-            </ul>
+            </div>
+          )}
+        </Card>
+        <StripeLinksCard data={data} onChanged={onChanged} />
+      </div>
+
+      <div className="space-y-4 lg:col-span-2 lg:space-y-6">
+        <div className="grid gap-4 md:grid-cols-3">
+          <PayCard title="Due now" icon={<DollarSign className="h-4 w-4 text-red-500" />} rows={due} amount={left} tone="text-red-600" className={due.length ? 'border-red-300' : ''} total={due.reduce((s, p) => s + left(p), 0)} />
+          <PayCard title="Coming up" icon={<Clock className="h-4 w-4 text-brand-700" />} rows={next} amount={left} />
+          <PayCard title="Paid" icon={<CheckCircle2 className="h-4 w-4 text-emerald-600" />} rows={paid} amount={(p) => p.amount} tone="text-emerald-600" />
+        </div>
+        <Card className="p-5">
+          <h3 className="mb-4 text-lg font-semibold">Active Contracts</h3>
+          {services.length === 0 ? (
+            <p className="py-6 text-center text-sm text-ink-soft">No active contracts</p>
+          ) : (
+            <div className="space-y-3">
+              {services.map((x) => {
+                const ended = !x.is_ongoing && !!x.expiry_date && x.expiry_date < todayISO();
+                return (
+                  <div key={x.id} className="flex items-start gap-3 rounded-lg bg-[#f5f3f6]/60 p-4">
+                    <FileText className="mt-0.5 h-4 w-4 shrink-0 text-ink-faint" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">{x.contract_type}</span>
+                        {ended ? <Badge tone="red">Ended</Badge> : <Badge className="capitalize">{(x.billing_frequency || 'one_time').replace('_', '-')}</Badge>}
+                      </div>
+                      <div className="text-xs text-ink-soft">
+                        Started {fmtDate(x.contract_date)}
+                        {x.billing_start_date && x.billing_start_date > todayISO() && ` · billing starts ${fmtDate(x.billing_start_date)}`}
+                        {!x.is_ongoing && x.expiry_date && ` · ${ended ? 'ended' : 'ends'} ${fmtDate(x.expiry_date)}`}
+                      </div>
+                    </div>
+                    <span className="text-sm font-medium tabular">{money(x.payment_amount)}</span>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </Card>
       </div>
     </div>
+  );
+}
+
+function PayCard({ title, icon, rows, amount, tone, className, total }: { title: string; icon: React.ReactNode; rows: Payment[]; amount: (p: Payment) => number; tone?: string; className?: string; total?: number }) {
+  return (
+    <Card className={cx('p-5', className)}>
+      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">{icon}{title}</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-ink-soft">None</p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.slice(0, 3).map((p) => (
+            <li key={p.id} className="flex items-start justify-between gap-2 text-sm">
+              <span className="min-w-0"><span className="block truncate">{p.contract_type}</span><span className="block text-xs text-ink-faint">{fmtMonth(p.payment_month || p.due_date)}</span></span>
+              <span className={cx('shrink-0 font-medium tabular', tone)}>{money(amount(p))}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length > 3 && <p className="mt-2 text-xs text-ink-faint">+{rows.length - 3} more</p>}
+      {!!total && <p className="mt-3 flex justify-between border-t border-[#e6e1e9] pt-2 text-sm font-semibold"><span>Total</span><span className={cx('tabular', tone)}>{money(total)}</span></p>}
+    </Card>
   );
 }
 
@@ -449,14 +503,14 @@ function PaymentsTab({ data, stripeUrl, onChanged }: { data: Overview; stripeUrl
 
   // Overdue = still unpaid (or part-paid) and past its due date: what the client should pay first.
   const overdue = useMemo(
-    () => data.payments.filter((p) => OPEN.includes(p.status) && p.due_date < todayISO()).sort((a, b) => a.due_date.localeCompare(b.due_date)),
+    () => data.payments.filter((p) => OPEN.includes(p.status) && !p.out_of_term && p.due_date < todayISO()).sort((a, b) => a.due_date.localeCompare(b.due_date)),
     [data.payments],
   );
   const overdueTotal = overdue.reduce((s, p) => s + p.amount - (p.amount_paid || 0), 0);
 
   const upcoming = data.payments.filter((p) => !dueByNow(p) && p.status !== 'paid').length;
   const periods = useMemo(
-    () => (overdueOnly ? overdue : data.payments.filter((p) => (showPaid || p.status !== 'paid') && (showUpcoming || dueByNow(p)))),
+    () => (overdueOnly ? overdue : data.payments.filter((p) => (p.status === 'paid' ? showPaid : showUpcoming || dueByNow(p)))),
     [data.payments, showPaid, showUpcoming, overdueOnly, overdue],
   );
   const invoiceById = new Map(data.invoices.map((i) => [i.id, i]));
@@ -493,7 +547,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
           <h2 className="mr-auto text-sm font-semibold">Payment history</h2>
           <Toggle checked={overdueOnly} onChange={setOverdueOnly} label={<span className={cx('text-xs', overdue.length ? 'font-semibold text-red-600' : 'text-ink-soft')}>Overdue ({overdue.length})</span>} />
           {!overdueOnly && <Toggle checked={showPaid} onChange={setShowPaid} label={<span className="text-xs text-ink-soft">Show paid</span>} />}
-          {!overdueOnly && upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Upcoming ({upcoming})</span>} />}
+          {!overdueOnly && upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Not due yet ({upcoming})</span>} />}
           <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={generate} loading={busy}>Create this month's dues</Button>
           {unpaid.length > 0 && <Button size="sm" variant="secondary" icon={<MessageCircle className="h-3.5 w-3.5" />} onClick={() => setRemind(true)}>Reminder</Button>}
         </div>
@@ -522,7 +576,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
         )}
 
         {periods.length === 0 ? (
-          <Card><Empty title={overdueOnly ? 'Nothing overdue' : data.contracts.length ? 'No unpaid billing periods' : 'No contracts yet'}>{data.contracts.length ? 'Turn on “Show paid” to see history.' : 'Add a contract to start billing.'}</Empty></Card>
+          <Card><Empty title={overdueOnly ? 'Nothing overdue' : data.contracts.length ? 'Nothing is due' : 'No contracts yet'}>{data.contracts.length ? 'Turn on “Show paid” to see history.' : 'Add a contract to start billing.'}</Empty></Card>
         ) : (
           <Card className="divide-y divide-[#efecf1]">
             {periods.map((p) => {
@@ -542,7 +596,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-medium">{fmtMonth(p.payment_month || p.due_date)}</span>
-                      <StatusBadge status={p.status} />
+                      {p.out_of_term ? <Badge>Outside contract dates, not counted</Badge> : <StatusBadge status={p.status} />}
                       {inv && <Link to={`/accounts/invoices/${inv.id}`} className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline"><FileText className="h-3 w-3" />{inv.invoice_number}</Link>}
                     </div>
                     <div className="text-xs text-ink-soft">

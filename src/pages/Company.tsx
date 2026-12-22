@@ -12,7 +12,7 @@ export default function Company() {
   return (
     <div>
       <PageHeader title="Zenthoz" subtitle="Company notes, links, service packages, reviews, goals and documents" />
-      <Tabs<Tab>
+      <Tabs<Tab> full
         className="mb-4"
         value={tab}
         onChange={setTab}

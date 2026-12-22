@@ -38,6 +38,17 @@ export const shiftMonth = (key: string, delta: number) => {
 
 export const daysUntil = (d: string) => Math.round((asDate(d).getTime() - asDate(todayISO()).getTime()) / 86400000);
 
+/** How late a payment is, in plain words: "due today", "8 days late", "3 months late". */
+export const lateLabel = (due: string) => {
+  const d = -daysUntil(due);
+  if (d <= 0) return d === 0 ? 'due today' : `in ${-d} day${d === -1 ? '' : 's'}`;
+  if (d < 31) return `${d} day${d === 1 ? '' : 's'} late`;
+  const [y, m, day] = due.slice(0, 10).split('-').map(Number);
+  const [ty, tm, td] = todayISO().split('-').map(Number);
+  const months = Math.max(1, (ty - y) * 12 + tm - m - (td < day ? 1 : 0));
+  return `${months} month${months === 1 ? '' : 's'} late`;
+};
+
 export const clientLabel = (c: { business_name?: string | null; client_name?: string | null } | null | undefined) =>
   c ? c.business_name || c.client_name || 'Client' : 'Client';
 

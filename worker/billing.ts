@@ -350,6 +350,19 @@ export async function deleteInvoice(env: Env, id: string) {
 
 // ───────────── Contract billing periods ─────────────
 
+/**
+ * SQL test (aliases: p = payments, c = contracts) for an unpaid period that lies outside its contract:
+ * before billing starts, or due after a fixed-term contract ended. These are never counted as owed.
+ * Anything paid, on an invoice or entered with a note is kept, and one-time services are never affected.
+ */
+export const OUT_OF_TERM = `(p.status IN ('pending','overdue') AND COALESCE(p.amount_paid,0) = 0 AND p.invoice_id IS NULL AND COALESCE(p.notes,'') = ''
+  AND COALESCE(c.billing_frequency,'') NOT IN ('','one_time')
+  AND (substr(COALESCE(p.payment_month,p.due_date),1,7) < substr(max(COALESCE(c.billing_start_date,''),c.contract_date),1,7)
+    OR (COALESCE(c.is_ongoing,0) = 0 AND COALESCE(c.expiry_date,'') <> '' AND substr(p.due_date,1,10) > substr(c.expiry_date,1,10))))`;
+
+/** SQL test (also alias cl = clients) for an unpaid period of an active client. */
+export const COLLECTABLE = `cl.client_status = 'active' AND p.status IN ('pending','overdue','partial') AND NOT ${OUT_OF_TERM}`;
+
 const STEP: Record<string, number> = { monthly: 1, quarterly: 3, yearly: 12 };
 
 function addMonths(ymd: string, months: number) {
@@ -363,8 +376,10 @@ function addMonths(ymd: string, months: number) {
 /** Create the missing billing periods for active recurring contracts up to and including `throughMonth` (YYYY-MM). */
 export async function generateDues(env: Env, throughMonth: string) {
   const contracts = await env.DB.prepare(
-    `SELECT * FROM contracts WHERE is_active = 1 AND auto_bill = 1 AND COALESCE(payment_amount,0) > 0 AND billing_frequency NOT IN ('one_time', '') AND lower(contract_type) NOT LIKE '%web%dev%'`,
-  ).all<{ id: string; contract_date: string; billing_start_date: string | null; billing_day: number | null; billing_frequency: string; payment_amount: number; expiry_date: string | null; is_ongoing: number }>();
+    `SELECT c.*, cl.status_changed_at FROM contracts c JOIN clients cl ON cl.id = c.client_id
+     WHERE cl.client_status = 'active' AND c.is_active = 1 AND c.auto_bill = 1 AND COALESCE(c.payment_amount,0) > 0
+       AND c.billing_frequency NOT IN ('one_time', '') AND lower(c.contract_type) NOT LIKE '%web%dev%'`,
+  ).all<{ id: string; contract_date: string; billing_start_date: string | null; billing_day: number | null; billing_frequency: string; payment_amount: number; expiry_date: string | null; is_ongoing: number; status_changed_at: string | null }>();
   const endOfThrough = addMonths(`${throughMonth}-01`, 1);
   const currentMonth = today().slice(0, 7) + '-01';
   let created = 0;
@@ -394,9 +409,16 @@ export async function generateDues(env: Env, throughMonth: string) {
       month = `${due.slice(0, 7)}-01`;
     }
     if (c.billing_day) due = `${due.slice(0, 8)}${String(Math.min(c.billing_day, 28)).padStart(2, '0')}`;
+    // Never bill before billing starts, or for months the client was inactive.
+    const from = [start.slice(0, 7), c.contract_date.slice(0, 7), (c.status_changed_at ?? '').slice(0, 7)].sort().pop()!;
     let guard = 0;
     while (month < endOfThrough && guard++ < 36) {
-      if (!c.is_ongoing && c.expiry_date && month > c.expiry_date) break;
+      if (!c.is_ongoing && c.expiry_date && due > c.expiry_date.slice(0, 10)) break;
+      if (month.slice(0, 7) < from) {
+        due = addMonths(due, step);
+        month = addMonths(month, step);
+        continue;
+      }
       const exists = await env.DB.prepare('SELECT 1 FROM payments WHERE contract_id = ? AND substr(COALESCE(payment_month, due_date),1,7) = ?')
         .bind(c.id, month.slice(0, 7))
         .first();
@@ -495,9 +517,9 @@ async function setting<T>(env: Env, key: string): Promise<T> {
 export async function prepareMonthlyInvoices(env: Env, month = today().slice(0, 7)) {
   const periods = await env.DB.prepare(
     `SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, c.contract_type, c.client_id
-     FROM payments p JOIN contracts c ON c.id = p.contract_id
+     FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
      WHERE c.is_active = 1 AND c.auto_invoice = 1 AND p.invoice_id IS NULL
-       AND p.status IN ('pending', 'overdue', 'partial')
+       AND ${COLLECTABLE}
        AND substr(COALESCE(p.payment_month, p.due_date), 1, 7) = ?
      ORDER BY c.client_id, p.due_date`,
   )

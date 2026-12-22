@@ -92,9 +92,9 @@ export const Card = ({ className, children }: { className?: string; children: Re
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-xl md:text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+        <h1 className="text-2xl font-bold text-ink">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-ink-soft">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -116,7 +116,7 @@ const tones = {
   brand: 'bg-brand-100 text-brand-800',
   green: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
   amber: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
-  red: 'bg-red-50 text-red-700 ring-1 ring-red-200',
+  red: 'bg-red-500 text-white',
   blue: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
 };
 export type Tone = keyof typeof tones;
@@ -166,17 +166,18 @@ export const Spinner = ({ label = 'Loading…' }: { label?: string }) => (
   </div>
 );
 
-export function Tabs<T extends string>({ tabs, value, onChange, className }: { tabs: { value: T; label: ReactNode }[]; value: T; onChange: (v: T) => void; className?: string }) {
+export function Tabs<T extends string>({ tabs, value, onChange, className, full }: { tabs: { value: T; label: ReactNode }[]; value: T; onChange: (v: T) => void; className?: string; /** Stretch across the page, for a page's main tabs. */ full?: boolean }) {
   return (
     <div className={cx('scroll-x -mx-4 px-4 md:mx-0 md:px-0', className)}>
-      <div className="inline-flex gap-1 rounded-xl bg-white p-1 border border-[#e6e1e9]">
+      <div className={cx('gap-1 rounded-lg bg-[#efecf1] p-1', full ? 'flex min-w-max' : 'inline-flex')}>
         {tabs.map((t) => (
           <button
             key={t.value}
             onClick={() => onChange(t.value)}
             className={cx(
-              'rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors',
-              value === t.value ? 'bg-brand-700 text-white shadow-sm' : 'text-ink-soft hover:bg-brand-50 hover:text-ink',
+              'rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors',
+              full && 'flex-1',
+              value === t.value ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink',
             )}
           >
             {t.label}

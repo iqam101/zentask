@@ -16,7 +16,7 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" />
-      <Tabs<Tab>
+      <Tabs<Tab> full
         className="mb-4"
         value={tab}
         onChange={(t) => setParams({ tab: t }, { replace: true })}

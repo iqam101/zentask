@@ -16,6 +16,8 @@ import {
   runMonthlyBilling,
   saveInvoice,
   syncPaymentRows,
+  COLLECTABLE,
+  OUT_OF_TERM,
 } from './billing';
 import { sendEmail } from './email';
 
@@ -165,26 +167,25 @@ app.get('/dashboard', async (c) => {
   await db.prepare(`UPDATE payments SET status = 'overdue' WHERE status = 'pending' AND due_date < ?`).bind(t).run();
   const in30 = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
-  const [clients, outstanding, dues, overdue, upcoming, ledgerAll, ledgerMonth, tasks, posts, received, drafts, contractReminders, bills] = await db.batch([
+  const [clients, outstanding, due, upcoming, ledgerAll, ledgerMonth, tasks, posts, received, drafts, contractReminders, bills] = await db.batch([
     db.prepare(`SELECT client_status, client_type, COUNT(*) AS n FROM clients GROUP BY client_status, client_type`),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total - amount_paid),0) AS amount FROM invoices WHERE doc_type='invoice' AND status IN ('draft','sent','partial')`),
-    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount - amount_paid),0) AS amount FROM payments WHERE status IN ('pending','overdue','partial') AND due_date <= date(?, '+1 month', '-1 day')`).bind(monthStart),
     db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
-                WHERE p.status IN ('overdue','partial') ORDER BY p.due_date LIMIT 20`),
+                WHERE ${COLLECTABLE} AND p.due_date <= ? ORDER BY p.due_date LIMIT 500`).bind(t),
     db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
-                WHERE p.status = 'pending' AND p.due_date BETWEEN ? AND ? ORDER BY p.due_date LIMIT 20`).bind(t, in30),
+                WHERE ${COLLECTABLE} AND p.due_date > ? AND p.due_date <= ? ORDER BY p.due_date LIMIT 50`).bind(t, in30),
     db.prepare(`SELECT entry_date, income, expense, is_bbf FROM company_ledger ORDER BY entry_date, is_bbf DESC, created_at`),
     db.prepare(`SELECT COALESCE(SUM(CASE WHEN is_bbf=0 THEN income ELSE 0 END),0) AS income, COALESCE(SUM(expense),0) AS expense FROM company_ledger WHERE entry_date >= ?`).bind(monthStart),
     db.prepare(`SELECT t.*, cl.client_name FROM tasks t LEFT JOIN clients cl ON cl.id = t.client_id WHERE t.is_completed = 0 AND (t.due_date IS NULL OR t.due_date <= ?) ORDER BY t.due_date IS NULL, t.due_date LIMIT 10`).bind(in7),
-    db.prepare(`SELECT p.*, cl.client_name, cl.business_name FROM client_post_dates p JOIN clients cl ON cl.id = p.client_id WHERE p.post_date BETWEEN ? AND ? ORDER BY p.post_date LIMIT 10`).bind(t, in7),
+    db.prepare(`SELECT p.*, cl.client_name, cl.business_name FROM client_post_dates p JOIN clients cl ON cl.id = p.client_id WHERE cl.client_status = 'active' AND p.post_date BETWEEN ? AND ? ORDER BY p.post_date LIMIT 10`).bind(t, in7),
     db.prepare(`SELECT ip.*, i.invoice_number, cl.client_name, cl.business_name FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id LEFT JOIN clients cl ON cl.id = ip.client_id ORDER BY ip.paid_date DESC, ip.created_at DESC LIMIT 6`),
     // Reminders: invoices prepared but not sent yet, contract reminder dates, company bills coming due
     db.prepare(`SELECT i.id, i.invoice_number, i.title, i.total, i.due_date, i.created_by, cl.client_name, cl.business_name FROM invoices i LEFT JOIN clients cl ON cl.id = i.client_id
                 WHERE i.doc_type = 'invoice' AND i.status = 'draft' ORDER BY i.invoice_date DESC LIMIT 10`),
     db.prepare(`SELECT c.id, c.contract_type, c.reminder_date, c.notes, cl.id AS client_id, cl.client_name, cl.business_name FROM contracts c JOIN clients cl ON cl.id = c.client_id
-                WHERE c.reminder_date IS NOT NULL AND c.reminder_date BETWEEN ? AND ? ORDER BY c.reminder_date LIMIT 10`).bind(weekAgo, in14),
+                WHERE cl.client_status = 'active' AND c.reminder_date IS NOT NULL AND c.reminder_date BETWEEN ? AND ? ORDER BY c.reminder_date LIMIT 10`).bind(weekAgo, in14),
     db.prepare(`SELECT id, name, amount, currency, due_date, frequency, category FROM company_expenses WHERE is_paid = 0 AND due_date IS NOT NULL AND due_date <= ? ORDER BY due_date LIMIT 10`).bind(in30),
   ]);
   let balance = 0;
@@ -194,8 +195,7 @@ app.get('/dashboard', async (c) => {
   return c.json({
     clients: clients.results,
     outstanding: outstanding.results[0],
-    month_dues: dues.results[0],
-    overdue: overdue.results,
+    due: due.results,
     upcoming: upcoming.results,
     ledger: { balance, ...(ledgerMonth.results[0] as object) },
     tasks: tasks.results,
@@ -216,7 +216,7 @@ app.get('/clients/:id/overview', async (c) => {
   const [biz, contracts, payments, invoices, tasks, notes, resources, posts, links, messages, invPayments] = await db.batch([
     db.prepare('SELECT * FROM client_businesses WHERE client_id = ? ORDER BY business_name').bind(id),
     db.prepare('SELECT * FROM contracts WHERE client_id = ? ORDER BY is_active DESC, contract_date DESC').bind(id),
-    db.prepare(`SELECT p.*, c.contract_type FROM payments p JOIN contracts c ON c.id = p.contract_id WHERE c.client_id = ? ORDER BY COALESCE(p.payment_month, p.due_date) DESC`).bind(id),
+    db.prepare(`SELECT p.*, c.contract_type, ${OUT_OF_TERM} AS out_of_term FROM payments p JOIN contracts c ON c.id = p.contract_id WHERE c.client_id = ? ORDER BY COALESCE(p.payment_month, p.due_date) DESC`).bind(id),
     db.prepare(`SELECT * FROM invoices WHERE client_id = ? ORDER BY invoice_date DESC, created_at DESC`).bind(id),
     db.prepare('SELECT * FROM tasks WHERE client_id = ? ORDER BY is_completed, due_date IS NULL, due_date').bind(id),
     db.prepare('SELECT * FROM client_notes WHERE client_id = ? ORDER BY updated_at DESC').bind(id),
@@ -245,13 +245,13 @@ app.get('/clients/:id/overview', async (c) => {
 // ───────────── Receivables (contract billing periods) ─────────────
 app.get('/receivables', async (c) => {
   const status = c.req.query('status');
-  const where = status === 'open' ? `WHERE p.status IN ('pending','overdue','partial') AND p.due_date < date('now', 'start of month', '+1 month')` : status ? `WHERE p.status = ?` : '';
+  const where = status === 'open' ? `WHERE ${COLLECTABLE} AND p.due_date <= ?` : status ? `WHERE p.status = ?` : '';
   const stmt = c.env.DB.prepare(
     `SELECT p.*, c.contract_type, c.client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
      FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
      ${where} ORDER BY p.due_date DESC LIMIT 1000`,
   );
-  const res = await (status && status !== 'open' ? stmt.bind(status) : stmt).all();
+  const res = await (status === 'open' ? stmt.bind(today()) : status ? stmt.bind(status) : stmt).all();
   return c.json(res.results);
 });
 
@@ -349,7 +349,17 @@ app.post('/t/:table', async (c) => {
 app.patch('/t/:table/:id', async (c) => {
   const table = c.req.param('table');
   guard(table, true);
-  return c.json(await updateRow(c.env, table, c.req.param('id'), normalize(table, await c.req.json())));
+  const id = c.req.param('id');
+  const body = normalize(table, await c.req.json<Record<string, unknown>>());
+  // Remember when a client is activated or deactivated: billing resumes from that month.
+  if (table === 'clients') {
+    delete body.status_changed_at;
+    if (body.client_status) {
+      const before = await getRow<{ client_status: string }>(c.env, 'clients', id);
+      if (before && before.client_status !== body.client_status) body.status_changed_at = now();
+    }
+  }
+  return c.json(await updateRow(c.env, table, id, body));
 });
 app.delete('/t/:table/:id', async (c) => {
   guard(c.req.param('table'), true);

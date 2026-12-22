@@ -59,6 +59,8 @@ export interface Payment {
   notes?: string | null;
   is_free?: number;
   free_reason?: string | null;
+  /** 1 = unpaid period before the contract's billing starts or after it ended; not counted as owed. */
+  out_of_term?: number;
   contract_type?: string;
   client_id?: string;
   client_name?: string;

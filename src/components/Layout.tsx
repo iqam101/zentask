@@ -4,8 +4,11 @@ import {
   CheckSquare, Users, ListChecks, UserCheck, Building2, Table2, Wallet, Settings, LogOut, ExternalLink, Menu, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { DayHeader } from './DayHeader';
+import { MiniCalendar } from './MiniCalendar';
 import { Modal, cx } from './ui';
 
+// The desktop sidebar shows Settings and Logout at the bottom, like V1.
 // Same names, icons and order as V1 (Leads → CRM, which opens the Zenthoz CRM).
 const NAV = [
   { to: '/', label: 'Dashboard', icon: CheckSquare, end: true },
@@ -61,7 +64,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-2 text-[15px]">
-          {NAV.map((n) =>
+          {NAV.filter((n) => n.label !== 'Settings').map((n) =>
             'external' in n ? (
               <a key={n.label} href={crmUrl} target="_blank" rel="noopener noreferrer" className={itemClass(false)} title={n.label}>
                 <n.icon className="h-5 w-5 shrink-0" />
@@ -81,21 +84,17 @@ export function Layout({ children }: { children: ReactNode }) {
           )}
         </nav>
 
-        <div className="border-t border-[#e6e1e9] p-2">
-          <div className={cx('flex items-center gap-3 rounded-lg px-2 py-2', collapsed && 'flex-col px-0')}>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">
-              {user?.name?.[0]?.toUpperCase()}
-            </div>
-            {!collapsed && (
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium text-ink">{user?.name}</div>
-                <div className="truncate text-[11px] text-ink-faint">{user?.email}</div>
-              </div>
-            )}
-            <button onClick={logout} className="rounded-lg p-1.5 text-ink-faint hover:bg-[#efecf1] hover:text-ink" title="Log out" aria-label="Log out">
-              <LogOut className="h-4 w-4" />
-            </button>
-          </div>
+        {!collapsed && <div className="hidden border-t border-[#e6e1e9] p-2 [@media(min-height:740px)]:block"><MiniCalendar /></div>}
+
+        <div className="space-y-1 border-t border-[#e6e1e9] p-2 text-[15px]">
+          <NavLink to="/settings" className={({ isActive }) => itemClass(isActive)} title="Settings">
+            <Settings className="h-5 w-5 shrink-0" />
+            {!collapsed && <span>Settings</span>}
+          </NavLink>
+          <button onClick={logout} className={cx(itemClass(false), '!text-red-500')} title={`Log out (${user?.name})`}>
+            <LogOut className="h-5 w-5 shrink-0" />
+            {!collapsed && <span>Logout</span>}
+          </button>
         </div>
       </aside>
 
@@ -107,7 +106,10 @@ export function Layout({ children }: { children: ReactNode }) {
         <h1 className="text-lg font-bold text-gradient">Zen Task</h1>
       </header>
 
-      <main className="min-w-0 flex-1 pb-24 md:pb-8">{children}</main>
+      <main className="min-w-0 flex-1 pb-24 md:pb-8">
+        <div className="hidden md:block"><DayHeader /></div>
+        {children}
+      </main>
 
       {/* Mobile bottom nav */}
       <nav className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-[#e6e1e9] bg-white/95 backdrop-blur safe-bottom">
@@ -164,5 +166,5 @@ export function Layout({ children }: { children: ReactNode }) {
 
 /** Page body padding. The dashboard uses its own full-width header, so pages wrap themselves in this. */
 export function PageBody({ children }: { children: ReactNode }) {
-  return <div className="mx-auto max-w-6xl px-4 py-4 md:px-6 md:py-6 lg:px-8">{children}</div>;
+  return <div className="px-4 py-4 md:p-6">{children}</div>;
 }
