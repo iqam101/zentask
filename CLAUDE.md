@@ -32,7 +32,8 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
   (6:00 AM Sri Lanka) creates the dues and draft invoices.
 - Invoices link their lines to billing periods with `payment_id`, so paying an invoice marks those months paid.
   Part payments create a balance invoice.
-- Payments owed are always shown per client, and totals count only what is due today or earlier, never future dues.
+- Payments owed are always shown per client, and totals count everything due up to the end of
+  the current month (`monthEnd()` in `worker/env.ts`), never later months.
   Use `COLLECTABLE` in `worker/billing.ts` for any query about money owed: it leaves out deactivated clients and
   charges outside a contract's dates (before billing starts, or after a fixed-term contract ended).
 - Deactivated clients are not billed. When activated again, billing resumes that month (`clients.status_changed_at`).

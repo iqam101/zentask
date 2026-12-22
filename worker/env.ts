@@ -18,6 +18,8 @@ export type AppEnv = { Bindings: Env; Variables: { user: SessionUser } };
 export const now = () => new Date().toISOString();
 /** Today's date in Sri Lanka (UTC+5:30), so dues turn overdue at local midnight. */
 export const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+/** Upper bound for due dates in the current month. The whole month counts as due. */
+export const monthEnd = () => `${today().slice(0, 7)}-31`;
 export const uid = (prefix = '') =>
   prefix + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
 

@@ -14,8 +14,8 @@ export const sumOwing = (rows: Payment[]) => rows.reduce((s, p) => s + owing(p),
 const monthOf = (p: Payment) => (p.payment_month || p.due_date).slice(0, 7);
 
 /**
- * Payments that are due now, one line per client. Opening a client lists its payments by month and
- * service with the total. `rows` must hold only payments that are already due, so totals never include future ones.
+ * Payments due this month or earlier, one line per client. Opening a client lists its payments by month and
+ * service with the total. `rows` must hold only payments due by the end of this month, so totals never include future ones.
  */
 export function DuesByClient({ rows, onChanged }: { rows: Payment[]; onChanged: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function DuesByClient({ rows, onChanged }: { rows: Payment[]; onChanged: 
               </span>
               <span className="shrink-0 text-right">
                 <span className="block font-semibold tabular text-red-600">{money(g.total)}</span>
-                <span className="block text-xs text-ink-faint">due now</span>
+                <span className="block text-xs text-ink-faint">due</span>
               </span>
               <ChevronDown className={cx('h-4 w-4 shrink-0 text-ink-faint transition-transform', open && 'rotate-180')} />
             </button>

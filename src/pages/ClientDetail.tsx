@@ -12,8 +12,8 @@ import type { Client, Contract, Invoice, Payment, StripeLink } from '@/lib/types
 import { STRIPE_CATEGORIES } from '@/lib/types';
 
 const OPEN = ['pending', 'overdue', 'partial'];
-/** Due today or earlier, and inside the contract's dates (V1 pre-created some periods years ahead). */
-const dueByNow = (p: Payment) => p.due_date <= todayISO() && !p.out_of_term;
+/** Due this month or earlier, and inside the contract's dates (V1 pre-created some periods years ahead). */
+const dueByNow = (p: Payment) => p.due_date.slice(0, 7) <= monthKey() && !p.out_of_term;
 import { CLIENT_FIELDS } from './Clients';
 import { CrudList, RecordForm, type FieldDef } from '@/components/CrudList';
 import { ClientStatusButton } from '@/components/ClientStatus';
@@ -134,7 +134,7 @@ export default function ClientDetail() {
       {(owed > 0 || invoiceOwed > 0) && (
         <div className="mb-4 grid grid-cols-2 gap-3">
           <button onClick={() => setTab('payments')} className="card p-3 text-left hover:border-brand-300">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-ink-faint">Due now</div>
+            <div className="text-[11px] font-medium uppercase tracking-wider text-ink-faint">Due</div>
             <div className="text-lg font-semibold tabular text-red-600">{money(owed)}</div>
             <div className="text-xs text-ink-faint">{unpaid.length} billing period{unpaid.length === 1 ? '' : 's'}</div>
           </button>
@@ -335,7 +335,7 @@ function OverviewTab({ data, onChanged }: { data: Overview; onChanged: () => voi
 
       <div className="space-y-4 lg:col-span-2 lg:space-y-6">
         <div className="grid gap-4 md:grid-cols-3">
-          <PayCard title="Due now" icon={<DollarSign className="h-4 w-4 text-red-500" />} rows={due} amount={left} tone="text-red-600" className={due.length ? 'border-red-300' : ''} total={due.reduce((s, p) => s + left(p), 0)} />
+          <PayCard title="Due" icon={<DollarSign className="h-4 w-4 text-red-500" />} rows={due} amount={left} tone="text-red-600" className={due.length ? 'border-red-300' : ''} total={due.reduce((s, p) => s + left(p), 0)} />
           <PayCard title="Coming up" icon={<Clock className="h-4 w-4 text-brand-700" />} rows={next} amount={left} />
           <PayCard title="Paid" icon={<CheckCircle2 className="h-4 w-4 text-emerald-600" />} rows={paid} amount={(p) => p.amount} tone="text-emerald-600" />
         </div>
@@ -547,7 +547,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
           <h2 className="mr-auto text-sm font-semibold">Payment history</h2>
           <Toggle checked={overdueOnly} onChange={setOverdueOnly} label={<span className={cx('text-xs', overdue.length ? 'font-semibold text-red-600' : 'text-ink-soft')}>Overdue ({overdue.length})</span>} />
           {!overdueOnly && <Toggle checked={showPaid} onChange={setShowPaid} label={<span className="text-xs text-ink-soft">Show paid</span>} />}
-          {!overdueOnly && upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Not due yet ({upcoming})</span>} />}
+          {!overdueOnly && upcoming > 0 && <Toggle checked={showUpcoming} onChange={setShowUpcoming} label={<span className="text-xs text-ink-soft">Later months ({upcoming})</span>} />}
           <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={generate} loading={busy}>Create this month's dues</Button>
           {unpaid.length > 0 && <Button size="sm" variant="secondary" icon={<MessageCircle className="h-3.5 w-3.5" />} onClick={() => setRemind(true)}>Reminder</Button>}
         </div>

@@ -17,7 +17,7 @@ import { DayHeader } from '@/components/DayHeader';
 interface DashboardData {
   clients: { client_status: string; client_type: string; n: number }[];
   outstanding: { n: number; amount: number };
-  /** Unpaid payments of active clients that are due today or earlier. */
+  /** Unpaid payments of active clients that are due this month or earlier. */
   due: Payment[];
   upcoming: Payment[];
   ledger: { balance: number; income: number; expense: number };
@@ -82,11 +82,11 @@ function DashboardBody({ data, reload }: { data: DashboardData; reload: () => vo
         <ClientTile icon={<PauseCircle className="h-5 w-5 text-ink-soft" />} tone="bg-[#efecf1]" label="Inactive" value={inactive} />
       </div>
 
-      {/* Client payments: one line per client, only what is due now */}
+      {/* Client payments: one line per client, only what is due this month or earlier */}
       <Card className={cx('p-4 md:p-5', data.due.length > 0 && 'border-red-300')}>
         <WidgetTitle icon={<DollarSign className="h-4 w-4 text-brand-700" />} title="Client Payments Due" extra={
           data.due.length > 0 && <Badge tone="red">{dueClients} client{dueClients === 1 ? '' : 's'}</Badge>
-        } right={<span className="text-xs text-ink-soft">Total due now: <span className="text-sm font-semibold text-ink">{money(sumOwing(data.due))}</span></span>} />
+        } right={<span className="text-xs text-ink-soft">Total due this month and earlier: <span className="text-sm font-semibold text-ink">{money(sumOwing(data.due))}</span></span>} />
         {data.due.length === 0 ? <p className="py-3 text-sm text-ink-soft">No client payments are due.</p> : <DuesByClient rows={data.due} onChanged={reload} />}
         {data.upcoming.length > 0 && (
           <details className="mt-3 text-sm">

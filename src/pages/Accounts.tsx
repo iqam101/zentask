@@ -183,9 +183,9 @@ function Receivables() {
       </Card>
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <Tabs value={status} onChange={(v) => { setStatus(v); setSelected(new Set()); }} tabs={[{ value: 'open', label: 'Due now' }, { value: 'paid', label: 'Paid' }, { value: '', label: 'All' }]} />
+        <Tabs value={status} onChange={(v) => { setStatus(v); setSelected(new Set()); }} tabs={[{ value: 'open', label: 'Due' }, { value: 'paid', label: 'Paid' }, { value: '', label: 'All' }]} />
         <div className="ml-auto text-sm text-ink-soft">
-          {status === 'open' ? 'Total due now' : 'Total'}: <strong className="tabular text-ink">{money(total)}</strong>
+          {status === 'open' ? 'Total due this month and earlier' : 'Total'}: <strong className="tabular text-ink">{money(total)}</strong>
         </div>
       </div>
 

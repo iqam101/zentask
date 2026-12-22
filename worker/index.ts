@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppEnv } from './env';
-import { HttpError, now, today, uid } from './env';
+import { HttpError, now, monthEnd, today, uid } from './env';
 import { createSession, destroySession, hashPassword, login, sessionUser, validatePassword, verifyPassword } from './auth';
 import { TABLES, deleteRow, getRow, insertRow, listRows, updateRow, decodeRow } from './crud';
 import {
@@ -172,10 +172,10 @@ app.get('/dashboard', async (c) => {
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total - amount_paid),0) AS amount FROM invoices WHERE doc_type='invoice' AND status IN ('draft','sent','partial')`),
     db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
-                WHERE ${COLLECTABLE} AND p.due_date <= ? ORDER BY p.due_date LIMIT 500`).bind(t),
+                WHERE ${COLLECTABLE} AND p.due_date <= ? ORDER BY p.due_date LIMIT 500`).bind(monthEnd()),
     db.prepare(`SELECT p.id, p.amount, p.amount_paid, p.due_date, p.payment_month, p.status, p.invoice_id, c.contract_type, cl.id AS client_id, cl.client_name, cl.business_name, cl.phone_whatsapp, cl.phone_number, cl.email
                 FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
-                WHERE ${COLLECTABLE} AND p.due_date > ? AND p.due_date <= ? ORDER BY p.due_date LIMIT 50`).bind(t, in30),
+                WHERE ${COLLECTABLE} AND p.due_date > ? AND p.due_date <= ? ORDER BY p.due_date LIMIT 50`).bind(monthEnd(), in30),
     db.prepare(`SELECT entry_date, income, expense, is_bbf FROM company_ledger ORDER BY entry_date, is_bbf DESC, created_at`),
     db.prepare(`SELECT COALESCE(SUM(CASE WHEN is_bbf=0 THEN income ELSE 0 END),0) AS income, COALESCE(SUM(expense),0) AS expense FROM company_ledger WHERE entry_date >= ?`).bind(monthStart),
     db.prepare(`SELECT t.*, cl.client_name FROM tasks t LEFT JOIN clients cl ON cl.id = t.client_id WHERE t.is_completed = 0 AND (t.due_date IS NULL OR t.due_date <= ?) ORDER BY t.due_date IS NULL, t.due_date LIMIT 10`).bind(in7),
@@ -251,7 +251,7 @@ app.get('/receivables', async (c) => {
      FROM payments p JOIN contracts c ON c.id = p.contract_id JOIN clients cl ON cl.id = c.client_id
      ${where} ORDER BY p.due_date DESC LIMIT 1000`,
   );
-  const res = await (status === 'open' ? stmt.bind(today()) : status ? stmt.bind(status) : stmt).all();
+  const res = await (status === 'open' ? stmt.bind(monthEnd()) : status ? stmt.bind(status) : stmt).all();
   return c.json(res.results);
 });
 
