@@ -128,6 +128,20 @@ const paymentIdsOf = (inv: Invoice | null) =>
 async function linkPayments(env: Env, inv: Invoice) {
   if (inv.doc_type !== 'invoice') return;
   const ids = paymentIdsOf(inv);
+  if (inv.status === 'void') {
+    // A void invoice never takes months over. Any it held go to the newest live invoice that also bills them;
+    // otherwise they keep this link, so the daily job doesn't prepare the voided invoice again.
+    for (const pid of ids) {
+      await env.DB.prepare(
+        `UPDATE payments SET invoice_id = COALESCE((
+           SELECT i.id FROM invoices i WHERE i.doc_type = 'invoice' AND i.status NOT IN ('void', 'carried_forward')
+             AND EXISTS (SELECT 1 FROM json_each(i.line_items) li WHERE json_extract(li.value, '$.payment_id') = payments.id)
+           ORDER BY i.created_at DESC LIMIT 1), invoice_id), updated_at = ?
+         WHERE id = ? AND invoice_id = ?`,
+      ).bind(now(), pid, inv.id).run();
+    }
+    return;
+  }
   for (const pid of ids) {
     await env.DB.prepare('UPDATE payments SET invoice_id = ?, updated_at = ? WHERE id = ?').bind(inv.id, now(), pid).run();
   }
