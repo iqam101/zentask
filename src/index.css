@@ -8,6 +8,9 @@
     @apply bg-white text-ink antialiased;
   }
   input, select, textarea, button { font: inherit; }
+  /* html2canvas (invoice PDFs) finds the text baseline with this 1px image. Tailwind makes images block,
+     which skews the measurement and draws all PDF text too low. */
+  img[src^="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP"] { display: inline; }
   /* iOS zooms inputs under 16px; keep 16px on phones */
   @media (max-width: 640px) {
     input, select, textarea { font-size: 16px !important; }
