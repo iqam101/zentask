@@ -16,7 +16,7 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
 const STATE_COOKIE = 'zt_drive_state';
 const FIELDS =
-  'id,name,mimeType,size,modifiedTime,webViewLink,parents,trashed,ownedByMe,capabilities(canRename,canTrash,canUntrash,canMoveItemWithinDrive,canDownload,canAddChildren)';
+  'id,name,mimeType,size,modifiedTime,webViewLink,parents,trashed,ownedByMe,shortcutDetails(targetId,targetMimeType),capabilities(canRename,canTrash,canUntrash,canMoveItemWithinDrive,canDownload,canCopy,canAddChildren)';
 
 interface DriveFile {
   id: string;
@@ -236,16 +236,29 @@ drive.delete('/connection', async (c) => {
   return c.json({ ok: true });
 });
 
+const SORT: Record<string, string> = { name: 'folder,name_natural', newest: 'folder,modifiedTime desc', oldest: 'folder,modifiedTime', largest: 'folder,quotaBytesUsed desc' };
+const TYPE: Record<string, string> = {
+  folder: `mimeType = '${FOLDER}'`,
+  pdf: "mimeType = 'application/pdf'",
+  image: "mimeType contains 'image/'",
+  video: "mimeType contains 'video/'",
+  document: "(mimeType = 'application/vnd.google-apps.document' or mimeType = 'application/msword' or mimeType contains 'application/vnd.openxmlformats-officedocument.wordprocessingml' or mimeType = 'text/plain')",
+  sheet: "(mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/vnd.ms-excel' or mimeType contains 'application/vnd.openxmlformats-officedocument.spreadsheetml' or mimeType = 'text/csv')",
+  slides: "(mimeType = 'application/vnd.google-apps.presentation' or mimeType = 'application/vnd.ms-powerpoint' or mimeType contains 'application/vnd.openxmlformats-officedocument.presentationml')",
+};
+
 drive.get('/files', async (c) => {
-  const { folder, view, q, page, folders } = c.req.query();
+  const { folder, view, q, page, folders, type, sort } = c.req.query();
   const search = q?.trim();
   const params: Record<string, string> = { orderBy: 'folder,name_natural' };
   if (search) params.q = `name contains ${quote(search)} and trashed = false`;
-  else if (view === 'recent') Object.assign(params, { q: `mimeType != '${FOLDER}' and trashed = false`, orderBy: 'modifiedTime desc' });
+  else if (view === 'all') Object.assign(params, { q: `mimeType != '${FOLDER}' and trashed = false`, orderBy: 'modifiedTime desc' });
   else if (view === 'shared') params.q = 'sharedWithMe = true and trashed = false';
   else if (view === 'trash') Object.assign(params, { q: 'trashed = true', orderBy: 'modifiedTime desc' });
   else params.q = `${quote(safeId(folder || 'root'))} in parents and trashed = false`;
   if (folders) params.q += ` and mimeType = '${FOLDER}'`;
+  else if (type && Object.hasOwn(TYPE, type)) params.q += ` and ${TYPE[type]}`;
+  if (sort && Object.hasOwn(SORT, sort)) params.orderBy = SORT[sort];
   if (page) params.pageToken = page;
   const r = await list(c.env, params);
   return c.json({ files: r.files, next: r.nextPageToken ?? null });
@@ -293,14 +306,35 @@ for (const [path, trashed] of [['trash', true], ['restore', false]] as const) {
   drive.post(`/files/:id/${path}`, async (c) => c.json(await json(c.env, `/files/${safeId(c.req.param('id'))}?fields=id,name,trashed`, { method: 'PATCH', body: { trashed } })));
 }
 
+drive.post('/files/:id/copy', async (c) => {
+  const id = safeId(c.req.param('id'));
+  const f = await json<DriveFile>(c.env, `/files/${id}?fields=name`);
+  return c.json(await json(c.env, `/files/${id}/copy?fields=${encodeURIComponent(FIELDS)}`, { method: 'POST', body: { name: `Copy of ${f.name}`.slice(0, 250) } }));
+});
+
+const GOOGLE_TYPE = 'application/vnd.google-apps.';
+const OFFICE = 'application/vnd.openxmlformats-officedocument.';
+/** Google's own files have no bytes of their own: they download as the matching Office file, as in Google Drive. */
+const EXPORT: Record<string, { type: string; ext: string }> = {
+  document: { type: `${OFFICE}wordprocessingml.document`, ext: 'docx' },
+  spreadsheet: { type: `${OFFICE}spreadsheetml.sheet`, ext: 'xlsx' },
+  presentation: { type: `${OFFICE}presentationml.presentation`, ext: 'pptx' },
+  drawing: { type: 'application/pdf', ext: 'pdf' },
+};
+const exportOf = (f: DriveFile) => {
+  const e = EXPORT[f.mimeType.slice(GOOGLE_TYPE.length)];
+  if (!e) throw new HttpError(400, 'This can only be opened in Google Drive');
+  return e;
+};
+const exportUrl = (id: string, type: string) => `${API}/files/${id}/export?mimeType=${encodeURIComponent(type)}`;
+
 drive.get('/files/:id/download', async (c) => {
   const id = safeId(c.req.param('id'));
   const f = await json<DriveFile>(c.env, `/files/${id}?fields=id,name,mimeType`);
   if (f.mimeType === FOLDER) throw new HttpError(400, 'Folders can be downloaded in Google Drive');
-  // Google Docs, Sheets and Slides have no file of their own, so they download as PDF.
-  const native = f.mimeType.startsWith('application/vnd.google-apps.');
-  const res = await google(c.env, native ? `${API}/files/${id}/export?mimeType=application%2Fpdf` : `${API}/files/${id}?alt=media`);
-  const name = native ? `${f.name}.pdf` : f.name;
+  const ex = f.mimeType.startsWith(GOOGLE_TYPE) ? exportOf(f) : null;
+  const res = await google(c.env, ex ? exportUrl(id, ex.type) : `${API}/files/${id}?alt=media`);
+  const name = ex ? `${f.name}.${ex.ext}` : f.name;
   // Always an attachment, so an HTML or SVG file can't run inside Zen Task.
   return new Response(res.body, {
     headers: {
@@ -310,6 +344,42 @@ drive.get('/files/:id/download', async (c) => {
       'Cache-Control': 'private, no-store',
     },
   });
+});
+
+/**
+ * A file's content for the preview. Only types that can't run code in Zen Task are served: text is always sent as
+ * plain text, and everything except PDF is sandboxed (Chrome's PDF viewer doesn't work in a sandbox).
+ */
+drive.get('/files/:id/view', async (c) => {
+  const id = safeId(c.req.param('id'));
+  const f = await json<DriveFile>(c.env, `/files/${id}?fields=id,name,mimeType`);
+  const native = f.mimeType.startsWith(GOOGLE_TYPE);
+  if (native) exportOf(f);
+  const type = native || f.mimeType === 'application/pdf'
+    ? 'application/pdf'
+    : /^(image|video|audio)\/[\w.+-]+$/.test(f.mimeType)
+      ? f.mimeType
+      : /^text\/|^application\/(json|xml|javascript|x-javascript|sql|x-sh|x-yaml)$/.test(f.mimeType)
+        ? 'text/plain; charset=utf-8'
+        : null;
+  if (!type) throw new HttpError(415, "This type of file can't be previewed here");
+  const range = native ? undefined : c.req.header('Range');
+  const res = await google(c.env, native ? exportUrl(id, type) : `${API}/files/${id}?alt=media`, { headers: range ? { Range: range } : undefined });
+  const headers = new Headers({ 'Content-Type': type, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
+  if (type !== 'application/pdf') headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'; sandbox");
+  for (const h of ['Content-Length', 'Content-Range', 'Accept-Ranges']) if (res.headers.get(h)) headers.set(h, res.headers.get(h)!);
+  return new Response(res.body, { status: res.status, headers });
+});
+
+/** Google's own picture of the first page, for files a browser can't show (Word, Excel, HEIC photos…). */
+drive.get('/files/:id/thumb', async (c) => {
+  const f = await json<{ thumbnailLink?: string }>(c.env, `/files/${safeId(c.req.param('id'))}?fields=thumbnailLink`);
+  const url = f.thumbnailLink ? new URL(f.thumbnailLink.replace(/=s\d+$/, '=s1600')) : null;
+  if (!url || url.protocol !== 'https:' || !/(^|\.)(google|googleusercontent)\.com$/.test(url.hostname)) throw new HttpError(404, 'No preview');
+  const res = await google(c.env, url.href);
+  const type = res.headers.get('Content-Type') ?? '';
+  if (!/^image\/(png|jpeg|webp|gif)/.test(type)) throw new HttpError(404, 'No preview');
+  return new Response(res.body, { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } });
 });
 
 // ───────────── Invoices ─────────────

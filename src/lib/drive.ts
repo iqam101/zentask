@@ -11,7 +11,8 @@ export interface DriveFile {
   size?: string;
   modifiedTime?: string;
   webViewLink?: string;
-  capabilities?: { canRename?: boolean; canTrash?: boolean; canUntrash?: boolean; canMoveItemWithinDrive?: boolean; canDownload?: boolean; canAddChildren?: boolean };
+  shortcutDetails?: { targetId: string; targetMimeType: string };
+  capabilities?: { canRename?: boolean; canTrash?: boolean; canUntrash?: boolean; canMoveItemWithinDrive?: boolean; canDownload?: boolean; canCopy?: boolean; canAddChildren?: boolean };
 }
 export interface DriveStatus {
   configured: boolean;
@@ -35,6 +36,7 @@ export const driveApi = {
   createFolder: (name: string, parent: string) => api<DriveFile>('/drive/folders', { body: { name, parent } }),
   rename: (id: string, name: string) => api<DriveFile>(`/drive/files/${id}`, { method: 'PATCH', body: { name } }),
   move: (id: string, parent: string) => api<DriveFile>(`/drive/files/${id}`, { method: 'PATCH', body: { parent } }),
+  copy: (id: string) => api<DriveFile>(`/drive/files/${id}/copy`, { body: {} }),
   trash: (id: string) => api(`/drive/files/${id}/trash`, { body: {} }),
   restore: (id: string) => api(`/drive/files/${id}/restore`, { body: {} }),
   upload: (file: File, folder: string) => {
@@ -43,6 +45,34 @@ export const driveApi = {
   },
   saveInvoice: (id: string, pdf: Blob) => send(`/drive/invoices/${id}`, pdf, 'application/pdf'),
 };
+
+/** A shortcut stands for the file or folder it points to when opened, previewed or downloaded. */
+export const target = (f: DriveFile): DriveFile => (f.shortcutDetails ? { ...f, id: f.shortcutDetails.targetId, mimeType: f.shortcutDetails.targetMimeType } : f);
+
+const GOOGLE_TYPE = 'application/vnd.google-apps.';
+const EXPORTABLE = ['document', 'spreadsheet', 'presentation', 'drawing'];
+export const canDownload = (f: DriveFile) => {
+  const m = target(f).mimeType;
+  return f.capabilities?.canDownload !== false && (!m.startsWith(GOOGLE_TYPE) || EXPORTABLE.includes(m.slice(GOOGLE_TYPE.length)));
+};
+
+export type PreviewKind = 'pdf' | 'image' | 'video' | 'audio' | 'text' | 'picture';
+/** How to show a file. 'picture' is Google's image of the first page. Keep in step with /view in worker/drive.ts. */
+export function previewKind(mime: string): PreviewKind {
+  if (mime === 'application/pdf' || (mime.startsWith(GOOGLE_TYPE) && EXPORTABLE.includes(mime.slice(GOOGLE_TYPE.length)))) return 'pdf';
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (/^text\/|^application\/(json|xml|javascript|x-javascript|sql|x-sh|x-yaml)$/.test(mime)) return 'text';
+  return 'picture';
+}
+
+/** Open in Google Drive as the connected account, not whichever account the browser signed in to first. */
+export function driveLink(url: string, email: string | null) {
+  const u = new URL(url);
+  if (email) u.searchParams.set('authuser', email);
+  return u.href;
+}
 
 export function fileSize(size?: string) {
   if (!size) return '';

@@ -1,20 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ChevronRight, Download, ExternalLink, File as FileIcon, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, FolderPlus, Pencil, RotateCcw, Search, Trash2, Upload, X,
+  ChevronLeft, ChevronRight, Copy, Download, ExternalLink, File as FileIcon, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, FolderPlus, MoreVertical, Pencil, RotateCcw, Search, Trash2, Upload, X,
 } from 'lucide-react';
 import { useApi } from '@/lib/hooks';
 import { fmtDate } from '@/lib/format';
-import { FOLDER, driveApi, fileSize, type DriveFile, type DriveStatus } from '@/lib/drive';
-import { Button, Card, Empty, Field, Input, Modal, PageHeader, Spinner, Tabs, cx, useAction, useToast } from '@/components/ui';
+import { FOLDER, canDownload, driveApi, driveLink, fileSize, previewKind, target, type DriveFile, type DriveStatus } from '@/lib/drive';
+import { Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useAction, useToast } from '@/components/ui';
 
-type View = 'files' | 'recent' | 'shared' | 'trash';
+type View = 'files' | 'all' | 'shared' | 'trash';
 type Crumb = { id: string; name: string };
 
-const isFolder = (f: DriveFile) => f.mimeType === FOLDER;
+const isFolder = (f: DriveFile) => target(f).mimeType === FOLDER;
+const downloadUrl = (f: DriveFile) => `/api/drive/files/${target(f).id}/download`;
 
 function Icon({ file }: { file: DriveFile }) {
-  const m = file.mimeType;
+  const m = target(file).mimeType;
   if (isFolder(file)) return <Folder className="h-5 w-5 shrink-0 fill-brand-100 text-brand-500" />;
   if (m.startsWith('image/')) return <FileImage className="h-5 w-5 shrink-0 text-blue-500" />;
   if (/sheet|excel|csv/.test(m)) return <FileSpreadsheet className="h-5 w-5 shrink-0 text-green-600" />;
@@ -38,17 +39,19 @@ export default function DrivePage() {
           </Empty>
         </Card>
       ) : (
-        <Browser />
+        <Browser email={status.email} />
       )}
     </div>
   );
 }
 
-function Browser() {
+function Browser({ email }: { email: string | null }) {
   const [params, setParams] = useSearchParams();
   const folder = params.get('folder') || 'root';
   const view = (params.get('view') as View) || 'files';
   const query = params.get('q') || '';
+  const type = params.get('type') || '';
+  const sort = params.get('sort') || '';
   const [text, setText] = useState(query);
   const [files, setFiles] = useState<DriveFile[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -56,7 +59,10 @@ function Browser() {
   const [more, setMore] = useState(false);
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [naming, setNaming] = useState<{ file?: DriveFile; name: string } | null>(null);
-  const [moving, setMoving] = useState<DriveFile | null>(null);
+  const [moving, setMoving] = useState<DriveFile[] | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [menu, setMenu] = useState<DriveFile | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -71,7 +77,7 @@ function Browser() {
       const n = page ? seq.current : ++seq.current;
       if (page) setMore(true);
       try {
-        const r = await driveApi.list({ ...(query ? { q: query } : view === 'files' ? { folder } : { view }), ...(page ? { page } : {}) });
+        const r = await driveApi.list({ ...(query ? { q: query } : view === 'files' ? { folder } : { view }), ...(type ? { type } : {}), ...(sort ? { sort } : {}), ...(page ? { page } : {}) });
         if (n !== seq.current) return;
         setFiles((x) => (page && x ? [...x, ...r.files] : r.files));
         setNext(r.next);
@@ -84,13 +90,15 @@ function Browser() {
         if (page) setMore(false);
       }
     },
-    [folder, view, query, toast],
+    [folder, view, query, type, sort, toast],
   );
 
   useEffect(() => {
     setFiles(null);
     setNext(null);
     setError(null);
+    setSelected(new Set());
+    setPreview(null);
     load();
   }, [load]);
 
@@ -105,7 +113,25 @@ function Browser() {
     };
   }, [folder, inFolder]);
 
-  const open = (id: string) => setParams(id === 'root' ? {} : { folder: id });
+  // Load the next page when the end of the list scrolls into view, so every file is reachable by scrolling.
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!next || more || !end.current) return;
+    const o = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && load(next), { rootMargin: '600px' });
+    o.observe(end.current);
+    return () => o.disconnect();
+  }, [next, more, load]);
+
+  /** Go somewhere in Drive, keeping the chosen sort order. */
+  const go = (p: Record<string, string>) => setParams({ ...p, ...(sort ? { sort } : {}) });
+  const filter = (key: 'type' | 'sort', value: string) =>
+    setParams((p) => {
+      if (value) p.set(key, value);
+      else p.delete(key);
+      return p;
+    }, { replace: true });
+  const open = (id: string) => go(id === 'root' ? {} : { folder: id });
+  const openItem = (f: DriveFile) => (isFolder(f) ? open(target(f).id) : setPreview(f.id));
 
   const upload = async (list: File[]) => {
     if (!list.length || uploading) return;
@@ -143,13 +169,59 @@ function Browser() {
       load();
     }, naming?.file ? 'Renamed' : 'Folder created');
 
-  const trash = (f: DriveFile) => {
-    if (!window.confirm(`Move "${f.name}" to Google's trash?${isFolder(f) ? ' Everything inside it goes too.' : ''} You can restore it from the Trash tab for 30 days.`)) return;
-    run(async () => {
-      await driveApi.trash(f.id);
-      load();
-    }, 'Moved to trash');
+  /** Run something on several files; one failure doesn't stop the rest. */
+  const each = async (list: DriveFile[], fn: (f: DriveFile) => Promise<unknown>, did: string) => {
+    const failed: string[] = [];
+    await run(async () => {
+      for (const f of list) {
+        try {
+          await fn(f);
+        } catch (e) {
+          failed.push(`${f.name}: ${(e as Error).message}`);
+        }
+      }
+      if (failed.length) toast(failed.length === 1 ? failed[0] : `${failed.length} items failed. ${failed[0]}`, 'err');
+      if (failed.length < list.length) toast(list.length === 1 ? did : `${did}: ${list.length - failed.length} items`);
+    });
+    setSelected(new Set());
+    load();
   };
+
+  const trash = (list: DriveFile[]) => {
+    const what = list.length === 1 ? `"${list[0].name}"` : `${list.length} items`;
+    if (!window.confirm(`Move ${what} to Google's trash?${list.some((f) => f.mimeType === FOLDER) ? ' Everything inside a folder goes too.' : ''} You can restore from the Trash tab for 30 days.`)) return;
+    setPreview(null);
+    each(list, (f) => driveApi.trash(f.id), 'Moved to trash');
+  };
+
+  type Action = { label: string; icon: ReactNode; href?: string; external?: boolean; run?: () => void };
+  const actions = (f: DriveFile): Action[] => {
+    const c = f.capabilities ?? {};
+    const then = (fn: () => void) => () => {
+      setPreview(null);
+      setMenu(null);
+      fn();
+    };
+    return [
+      canDownload(f) && !isFolder(f) && { label: 'Download', icon: <Download className="h-4 w-4" />, href: downloadUrl(f) },
+      c.canRename !== false && { label: 'Rename', icon: <Pencil className="h-4 w-4" />, run: then(() => setNaming({ file: f, name: f.name })) },
+      c.canMoveItemWithinDrive !== false && { label: 'Move', icon: <FolderInput className="h-4 w-4" />, run: then(() => setMoving([f])) },
+      c.canCopy !== false && f.mimeType !== FOLDER && { label: 'Make a copy', icon: <Copy className="h-4 w-4" />, run: then(() => each([f], () => driveApi.copy(f.id), 'Copy made')) },
+      f.webViewLink && { label: 'Open in Google Drive', icon: <ExternalLink className="h-4 w-4" />, href: driveLink(f.webViewLink, email), external: true },
+      c.canTrash !== false && { label: 'Move to trash', icon: <Trash2 className="h-4 w-4 text-red-500" />, run: then(() => trash([f])) },
+    ].filter((x) => !!x) as Action[];
+  };
+  const linkProps = (a: Action) => (a.external ? { target: '_blank', rel: 'noopener noreferrer' } : {});
+
+  const picked = (files ?? []).filter((f) => selected.has(f.id));
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  const viewable = (files ?? []).filter((f) => !isFolder(f));
+  const at = viewable.findIndex((f) => f.id === preview);
 
   return (
     <div
@@ -165,10 +237,10 @@ function Browser() {
         full
         className="mb-4"
         value={view}
-        onChange={(v) => setParams(v === 'files' ? {} : { view: v })}
+        onChange={(v) => go(v === 'files' ? {} : { view: v })}
         tabs={[
           { value: 'files', label: 'My Drive' },
-          { value: 'recent', label: 'Recent' },
+          { value: 'all', label: 'All files' },
           { value: 'shared', label: 'Shared with me' },
           { value: 'trash', label: 'Trash' },
         ]}
@@ -179,15 +251,32 @@ function Browser() {
           className="relative min-w-[200px] flex-1"
           onSubmit={(e) => {
             e.preventDefault();
-            setParams(text.trim() ? { q: text.trim() } : {});
+            go(text.trim() ? { q: text.trim() } : {});
           }}
         >
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
           <Input className="pl-9 pr-9" placeholder="Search file names, then press Enter" aria-label="Search Google Drive" value={text} onChange={(e) => setText(e.target.value)} />
           {query && (
-            <button type="button" onClick={() => setParams({})} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-faint hover:text-ink"><X className="h-4 w-4" /></button>
+            <button type="button" onClick={() => go({})} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-faint hover:text-ink"><X className="h-4 w-4" /></button>
           )}
         </form>
+        <Select
+          className="!w-auto"
+          aria-label="File type"
+          value={type}
+          onChange={(e) => filter('type', e.target.value)}
+          options={[
+            { value: '', label: 'All types' }, { value: 'folder', label: 'Folders' }, { value: 'pdf', label: 'PDFs' }, { value: 'image', label: 'Images' }, { value: 'video', label: 'Videos' },
+            { value: 'document', label: 'Documents' }, { value: 'sheet', label: 'Spreadsheets' }, { value: 'slides', label: 'Presentations' },
+          ].filter((o) => view !== 'all' || query || o.value !== 'folder')}
+        />
+        <Select
+          className="!w-auto"
+          aria-label="Sort by"
+          value={sort || (!query && (view === 'all' || view === 'trash') ? 'newest' : 'name')}
+          onChange={(e) => filter('sort', e.target.value)}
+          options={[{ value: 'name', label: 'Name' }, { value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }, { value: 'largest', label: 'Largest first' }]}
+        />
         {inFolder && (
           <>
             <Button variant="secondary" icon={<FolderPlus className="h-4 w-4" />} onClick={() => setNaming({ name: '' })}>New folder</Button>
@@ -211,49 +300,63 @@ function Browser() {
       {query && <p className="mb-3 text-sm text-ink-soft">Results for "{query}"</p>}
       {inFolder && crumbs.length > 0 && <Crumbs crumbs={crumbs} onOpen={open} />}
 
+      {picked.length > 0 && (
+        <div className="sticky top-14 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-brand-300 bg-brand-50 px-3 py-2 text-sm md:top-2">
+          <span className="font-medium">{picked.length} selected</span>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setSelected(new Set(files?.map((f) => f.id)))}>Select all shown</Button>
+            <Button size="sm" variant="secondary" disabled={busy} icon={<FolderInput className="h-3.5 w-3.5" />} onClick={() => setMoving(picked)}>Move</Button>
+            <Button size="sm" variant="danger" loading={busy} icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => trash(picked)}>Trash</Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
+          </div>
+        </div>
+      )}
+
       <Card className={cx('overflow-hidden', dragging && 'ring-2 ring-brand-500')}>
         {error ? (
           <Empty title={error}><button className="font-medium text-brand-600 underline" onClick={() => load()}>Try again</button></Empty>
         ) : !files ? (
           <Spinner />
         ) : !files.length ? (
-          <Empty title={query ? 'No files match' : view === 'trash' ? 'Trash is empty' : 'Nothing here yet'}>{inFolder && 'Drop files here or use Upload.'}</Empty>
+          <Empty title={query || type ? 'No files match' : view === 'trash' ? 'Trash is empty' : 'Nothing here yet'}>{inFolder && 'Drop files here or use Upload.'}</Empty>
         ) : (
           <div className="divide-y divide-[#efecf1]">
             {files.map((f) => (
-              <div key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-[#f5f3f6]/60">
+              <div key={f.id} className={cx('flex items-center gap-x-3 px-4 py-2.5', selected.has(f.id) ? 'bg-brand-50' : 'hover:bg-[#f5f3f6]/60')}>
+                {view !== 'trash' && <input type="checkbox" className="h-4 w-4 shrink-0 accent-brand-500" aria-label={`Select ${f.name}`} checked={selected.has(f.id)} onChange={() => toggle(f.id)} />}
                 <Icon file={f} />
                 <div className="min-w-0 flex-1">
-                  {isFolder(f) && view !== 'trash' ? (
-                    <button onClick={() => open(f.id)} className="block max-w-full truncate text-left font-medium hover:text-brand-600">{f.name}</button>
-                  ) : f.webViewLink && view !== 'trash' ? (
-                    <a href={f.webViewLink} target="_blank" rel="noopener noreferrer" className="block truncate font-medium hover:text-brand-600">{f.name}</a>
-                  ) : (
-                    <span className="block truncate font-medium">{f.name}</span>
-                  )}
-                  <div className="text-xs text-ink-faint">{[f.modifiedTime && fmtDate(f.modifiedTime), fileSize(f.size)].filter(Boolean).join(' · ')}</div>
-                </div>
-                <div className="flex shrink-0">
                   {view === 'trash' ? (
-                    f.capabilities?.canUntrash !== false && (
-                      <Button size="sm" variant="secondary" disabled={busy} icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => run(async () => { await driveApi.restore(f.id); load(); }, 'Restored')}>Restore</Button>
-                    )
+                    <span className="block truncate font-medium">{f.name}</span>
                   ) : (
-                    <>
-                      {f.webViewLink && <a href={f.webViewLink} target="_blank" rel="noopener noreferrer" title="Open in Google Drive" aria-label={`Open ${f.name} in Google Drive`} className="hidden rounded-lg p-2 text-ink-soft hover:bg-brand-50 sm:block"><ExternalLink className="h-4 w-4" /></a>}
-                      {!isFolder(f) && f.capabilities?.canDownload !== false && <a href={`/api/drive/files/${f.id}/download`} title="Download" aria-label={`Download ${f.name}`} className="rounded-lg p-2 text-ink-soft hover:bg-brand-50"><Download className="h-4 w-4" /></a>}
-                      {f.capabilities?.canRename !== false && <Button size="icon" variant="ghost" title="Rename" aria-label={`Rename ${f.name}`} onClick={() => setNaming({ file: f, name: f.name })}><Pencil className="h-4 w-4" /></Button>}
-                      {f.capabilities?.canMoveItemWithinDrive !== false && <Button size="icon" variant="ghost" title="Move" aria-label={`Move ${f.name}`} onClick={() => setMoving(f)}><FolderInput className="h-4 w-4" /></Button>}
-                      {f.capabilities?.canTrash !== false && <Button size="icon" variant="ghost" title="Move to trash" aria-label={`Move ${f.name} to trash`} disabled={busy} onClick={() => trash(f)}><Trash2 className="h-4 w-4 text-red-500" /></Button>}
-                    </>
+                    <button onClick={() => openItem(f)} className="block w-full truncate text-left font-medium hover:text-brand-600">{f.name}</button>
                   )}
+                  <div className="text-xs text-ink-faint">{[f.modifiedTime && fmtDate(f.modifiedTime), fileSize(f.size), f.shortcutDetails && 'Shortcut'].filter(Boolean).join(' · ')}</div>
                 </div>
+                {view === 'trash' ? (
+                  f.capabilities?.canUntrash !== false && (
+                    <Button size="sm" variant="secondary" disabled={busy} icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => run(async () => { await driveApi.restore(f.id); load(); }, 'Restored')}>Restore</Button>
+                  )
+                ) : (
+                  <>
+                    <div className="hidden shrink-0 md:flex">
+                      {actions(f).map((a) =>
+                        a.href ? (
+                          <a key={a.label} href={a.href} {...linkProps(a)} title={a.label} aria-label={`${a.label}: ${f.name}`} className="rounded-lg p-2 text-ink-soft hover:bg-brand-50">{a.icon}</a>
+                        ) : (
+                          <Button key={a.label} size="icon" variant="ghost" title={a.label} aria-label={`${a.label}: ${f.name}`} disabled={busy} onClick={a.run}>{a.icon}</Button>
+                        ),
+                      )}
+                    </div>
+                    <Button className="shrink-0 md:hidden" size="icon" variant="ghost" aria-label={`Actions for ${f.name}`} onClick={() => setMenu(f)}><MoreVertical className="h-4 w-4" /></Button>
+                  </>
+                )}
               </div>
             ))}
           </div>
         )}
       </Card>
-      {next && <div className="mt-3 flex justify-center"><Button variant="secondary" loading={more} onClick={() => load(next)}>Show more</Button></div>}
+      {next && <div ref={end} className="mt-3 flex justify-center"><Button variant="secondary" loading={more} onClick={() => load(next)}>Show more</Button></div>}
 
       <Modal
         open={!!naming}
@@ -268,7 +371,35 @@ function Browser() {
           </form>
         )}
       </Modal>
-      {moving && <MoveDialog file={moving} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); load(); }} />}
+      <Modal open={!!menu} onClose={() => setMenu(null)} size="sm" title={menu?.name}>
+        {menu && actions(menu).map((a) => {
+          const cls = 'flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[15px] font-medium hover:bg-[#efecf1]';
+          return a.href ? <a key={a.label} href={a.href} {...linkProps(a)} onClick={() => setMenu(null)} className={cls}>{a.icon}{a.label}</a> : <button key={a.label} onClick={a.run} className={cls}>{a.icon}{a.label}</button>;
+        })}
+      </Modal>
+
+      <Modal
+        open={at >= 0}
+        onClose={() => setPreview(null)}
+        size="xl"
+        title={at >= 0 && <span className="block break-all">{viewable[at].name}</span>}
+        footer={at >= 0 && (
+          <>
+            <div className="mr-auto flex gap-2">
+              <Button size="sm" variant="secondary" aria-label="Previous file" disabled={at === 0} onClick={() => setPreview(viewable[at - 1].id)}><ChevronLeft className="h-4 w-4" /></Button>
+              <Button size="sm" variant="secondary" aria-label="Next file" disabled={at === viewable.length - 1} onClick={() => setPreview(viewable[at + 1].id)}><ChevronRight className="h-4 w-4" /></Button>
+            </div>
+            {actions(viewable[at]).map((a) => {
+              const cls = 'inline-flex items-center gap-1.5 rounded-lg border border-[#e2dce7] px-3 py-1.5 text-sm font-medium hover:bg-brand-50';
+              const label = <span className="hidden sm:inline">{a.label}</span>;
+              return a.href ? <a key={a.label} href={a.href} {...linkProps(a)} aria-label={a.label} className={cls}>{a.icon}{label}</a> : <button key={a.label} onClick={a.run} aria-label={a.label} disabled={busy} className={cls}>{a.icon}{label}</button>;
+            })}
+          </>
+        )}
+      >
+        {at >= 0 && <Preview key={viewable[at].id} file={target(viewable[at])} />}
+      </Modal>
+      {moving && <MoveDialog files={moving} onClose={() => setMoving(null)} onMove={(to) => { const list = moving; setMoving(null); each(list, (f) => driveApi.move(f.id, to.id), `Moved to ${to.name}`); }} />}
     </div>
   );
 }
@@ -286,7 +417,72 @@ function Crumbs({ crumbs, onOpen }: { crumbs: Crumb[]; onOpen: (id: string) => v
   );
 }
 
-function MoveDialog({ file, onClose, onMoved }: { file: DriveFile; onClose: () => void; onMoved: () => void }) {
+const TEXT_LIMIT = 500_000;
+
+function Preview({ file }: { file: DriveFile }) {
+  const kind = previewKind(file.mimeType);
+  const src = `/api/drive/files/${file.id}/view`;
+  const [text, setText] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState(kind === 'picture');
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (kind !== 'pdf' && kind !== 'text') return;
+    const stop = new AbortController();
+    let url = '';
+    (async () => {
+      // An empty file has no range to ask for.
+      const res = await fetch(src, { signal: stop.signal, headers: kind === 'text' && Number(file.size) > 0 ? { Range: `bytes=0-${TEXT_LIMIT - 1}` } : {} });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || 'The preview could not be loaded');
+      if (kind === 'text') return setText(await res.text());
+      const blob = await res.blob();
+      if (stop.signal.aborted) return;
+      url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      setPdf(url);
+    })().catch((e) => !stop.signal.aborted && setError((e as Error).message));
+    return () => {
+      stop.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [kind, src, file.size]);
+
+  const none = <Empty title="No preview for this file">Download it, or open it in Google Drive.</Empty>;
+  if (error) return fallback ? none : <Empty title={error}>Download it, or open it in Google Drive.</Empty>;
+  if (fallback)
+    return (
+      <div className="text-center">
+        {!loaded && <Spinner />}
+        <img src={`/api/drive/files/${file.id}/thumb`} alt={`First page of ${file.name}`} className="mx-auto max-h-[66dvh] max-w-full" onLoad={() => setLoaded(true)} onError={() => setError('none')} />
+        {loaded && <p className="mt-2 text-xs text-ink-faint">Only the first page is shown. Download the file or open it in Google Drive to see everything.</p>}
+      </div>
+    );
+  if (kind === 'image')
+    return (
+      <>
+        {!loaded && <Spinner />}
+        <img src={src} alt={file.name} className="mx-auto max-h-[70dvh] max-w-full" onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setFallback(true); }} />
+      </>
+    );
+  if (kind === 'video') return <video src={src} controls className="mx-auto max-h-[70dvh] max-w-full" onError={() => setFallback(true)} />;
+  if (kind === 'audio') return <audio src={src} controls className="w-full" onError={() => setError('This audio can\'t be played here')} />;
+  if (kind === 'text')
+    return text === null ? <Spinner /> : (
+      <>
+        <pre className="whitespace-pre-wrap break-words text-xs">{text || 'This file is empty.'}</pre>
+        {Number(file.size) > TEXT_LIMIT && <p className="mt-3 text-xs text-ink-faint">Only the beginning is shown. Download the file to see everything.</p>}
+      </>
+    );
+  return !pdf ? <Spinner /> : (
+    <>
+      <iframe src={pdf} title={file.name} className="h-[70dvh] w-full rounded border-0" />
+      <a href={src} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-medium text-brand-600 underline md:hidden">Open full screen</a>
+    </>
+  );
+}
+
+function MoveDialog({ files, onClose, onMove }: { files: DriveFile[]; onClose: () => void; onMove: (to: Crumb) => void }) {
   const [path, setPath] = useState<Crumb[]>([{ id: 'root', name: 'My Drive' }]);
   const [folders, setFolders] = useState<DriveFile[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -312,6 +508,7 @@ function MoveDialog({ file, onClose, onMoved }: { file: DriveFile; onClose: () =
     };
   }, [here.id]);
 
+  const targets = (folders ?? []).filter((f) => !files.some((x) => x.id === f.id)); // a folder can't go inside itself
   const showMore = () =>
     run(async () => {
       const r = await driveApi.list({ folder: here.id, folders: '1', page: next! });
@@ -323,8 +520,8 @@ function MoveDialog({ file, onClose, onMoved }: { file: DriveFile; onClose: () =
     <Modal
       open
       onClose={onClose}
-      title={`Move "${file.name}"`}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={async () => { if (await run(() => driveApi.move(file.id, here.id), `Moved to ${here.name}`)) onMoved(); }}>Move to {here.name}</Button></>}
+      title={files.length === 1 ? `Move "${files[0].name}"` : `Move ${files.length} items`}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => onMove(here)}>Move to {here.name}</Button></>}
     >
       <Crumbs crumbs={path} onOpen={(id) => setPath((p) => p.slice(0, p.findIndex((c) => c.id === id) + 1))} />
       {error ? (
@@ -333,15 +530,14 @@ function MoveDialog({ file, onClose, onMoved }: { file: DriveFile; onClose: () =
         <Spinner />
       ) : (
         <div className="space-y-1">
-          {/* A folder can't go inside itself. */}
-          {folders.filter((f) => f.id !== file.id).map((f) => (
+          {targets.map((f) => (
             <button key={f.id} onClick={() => setPath((p) => [...p, { id: f.id, name: f.name }])} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-brand-50">
               <Icon file={f} />
               <span className="min-w-0 flex-1 truncate">{f.name}</span>
               <ChevronRight className="h-4 w-4 text-ink-faint" />
             </button>
           ))}
-          {!folders.some((f) => f.id !== file.id) && <p className="py-4 text-center text-sm text-ink-faint">No folders inside {here.name}</p>}
+          {!targets.length && <p className="py-4 text-center text-sm text-ink-faint">No folders inside {here.name}</p>}
           {next && <Button variant="secondary" size="sm" loading={busy} onClick={showMore}>Show more</Button>}
         </div>
       )}
