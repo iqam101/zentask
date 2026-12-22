@@ -46,5 +46,5 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
   Settings → Google Drive. The encrypted refresh token is in `drive_connection`; never put it in `settings`.
 - Needs the Worker secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (type Secret in the Cloudflare dashboard).
   Changing the client secret means connecting again.
-- Deleting only moves files to Google's trash. Invoice PDFs go to Zenthoz / Invoices / client / year, and saving an
+- Deleting only moves files to Google's trash. Invoice PDFs go to Invoices / client / year in My Drive, and saving an
   invoice again replaces the same file.

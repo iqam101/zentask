@@ -318,7 +318,7 @@ drive.get('/invoices/:id', async (c) => {
   return c.json({ connected: true, file: await invoiceFile(c.env, safeId(c.req.param('id'))) });
 });
 
-/** Save the PDF in the request body to Zenthoz / Invoices / <client> / <year>. Saving again replaces the same file. */
+/** Save the PDF in the request body to Invoices / <client> / <year> in My Drive. Saving again replaces the same file. */
 drive.post('/invoices/:id', async (c) => {
   const inv = await getRow<Invoice & { invoice_date: string }>(c.env, 'invoices', safeId(c.req.param('id')));
   if (!inv) throw new HttpError(404, 'Invoice not found');
@@ -329,8 +329,7 @@ drive.post('/invoices/:id', async (c) => {
   if (existing) return c.json(await putFile(c, { name }, 'application/pdf', existing.id));
   const key = inv.client_id || 'none';
   const year = inv.invoice_date.slice(0, 4);
-  const root = await ensureFolder(c.env, 'root', 'Zenthoz', 'root');
-  const invoices = await ensureFolder(c.env, 'invoices', 'Invoices', root);
+  const invoices = await ensureFolder(c.env, 'invoices', 'Invoices', 'root');
   const clientFolder = await ensureFolder(c.env, `client:${key}`, client, invoices);
   const folder = await ensureFolder(c.env, `year:${key}:${year}`, year, clientFolder);
   return c.json(await putFile(c, { name, parents: [folder], appProperties: { zentask_invoice: inv.id } }, 'application/pdf'));
