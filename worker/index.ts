@@ -20,6 +20,7 @@ import {
   OUT_OF_TERM,
 } from './billing';
 import { sendEmail } from './email';
+import { drive } from './drive';
 
 const app = new Hono<AppEnv>().basePath('/api');
 
@@ -84,6 +85,8 @@ app.patch('/auth/me', async (c) => {
   const user = await c.env.DB.prepare('SELECT id, email, name, role FROM users WHERE id = ?').bind(me.id).first();
   return c.json({ user });
 });
+
+app.route('/drive', drive);
 
 // ───────────── Admin logins ─────────────
 app.get('/users', async (c) => {

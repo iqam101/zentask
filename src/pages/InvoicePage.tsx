@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Ban, CheckCircle2, Download, FileText, Mail, MessageCircle, Plus, Save, Send, Trash2, Undo2, Wallet, ArrowRight,
+  ArrowLeft, Ban, CheckCircle2, Download, ExternalLink, FileText, HardDrive, Mail, MessageCircle, Plus, Save, Send, Trash2, Undo2, Wallet, ArrowRight,
 } from 'lucide-react';
 import { api, db } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { clientLabel, fmtDate, fmtMonth, money, rid } from '@/lib/format';
 import { bankText, useSettings } from '@/lib/settings';
 import { clientSnapshot, invoiceBalance, invoiceEmail, invoiceWhatsApp, lineTotal, totals } from '@/lib/invoice';
-import { downloadPdf, pdfBase64 } from '@/lib/pdf';
+import { driveApi, type DriveFile } from '@/lib/drive';
+import { downloadPdf, pdfBase64, pdfBlob } from '@/lib/pdf';
 import type { Client, Invoice, InvoicePayment, LineItem, Payment, StripeLink } from '@/lib/types';
 import { InvoiceDocument } from '@/components/InvoiceDocument';
 import { InvoiceItemPicker } from '@/components/InvoiceItemPicker';
@@ -35,6 +36,8 @@ export default function InvoicePage() {
   const [client, setClient] = useState<Client | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [links, setLinks] = useState<StripeLink[]>([]);
+  const drive = useApi<{ connected: boolean; file: DriveFile | null }>(id ? `/drive/invoices/${id}` : null, [id]);
+  const [savingDrive, setSavingDrive] = useState(false);
   const pdfRef = useRef<HTMLDivElement>(null);
   const { busy, run } = useAction();
 
@@ -85,6 +88,14 @@ export default function InvoicePage() {
     await run(() => downloadPdf(pdfRef.current!, fileName), 'PDF downloaded');
   };
 
+  const saveToDrive = async () => {
+    if (!(await ensureSaved())) return;
+    setSavingDrive(true);
+    const file = await run(async () => driveApi.saveInvoice(inv.id, await pdfBlob(pdfRef.current!, fileName)), 'Saved to Google Drive');
+    setSavingDrive(false);
+    if (file) drive.setData({ connected: true, file });
+  };
+
   const setStatus = (status: Invoice['status']) =>
     run(async () => {
       await ensureSaved();
@@ -116,7 +127,15 @@ export default function InvoicePage() {
 
   const actions = (
     <>
-      <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={doDownload} loading={busy && !dialog}>PDF</Button>
+      <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={doDownload} loading={busy && !dialog && !savingDrive}>PDF</Button>
+      {drive.data?.connected ? (
+        <>
+          <Button variant="secondary" icon={<HardDrive className="h-4 w-4" />} onClick={saveToDrive} disabled={busy} loading={savingDrive}>{drive.data.file ? 'Update in Drive' : 'Save to Drive'}</Button>
+          {drive.data.file?.webViewLink && <a href={drive.data.file.webViewLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2 text-sm font-medium text-brand-600 hover:underline">View in Drive <ExternalLink className="h-3.5 w-3.5" /></a>}
+        </>
+      ) : (
+        drive.data && <Button variant="secondary" icon={<HardDrive className="h-4 w-4" />} onClick={() => nav('/settings?tab=drive')}>Connect Drive</Button>
+      )}
       <Button variant="secondary" icon={<Mail className="h-4 w-4" />} onClick={async () => (await ensureSaved()) && setDialog('email')}>Email</Button>
       <Button variant="secondary" icon={<MessageCircle className="h-4 w-4" />} onClick={async () => (await ensureSaved()) && setDialog('whatsapp')}>WhatsApp</Button>
       {!isQuote && !locked && balance > 0 && (

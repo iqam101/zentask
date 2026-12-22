@@ -4,6 +4,9 @@ export interface Env {
   EMAIL?: SendEmail;
   APP_NAME: string;
   CRM_URL: string;
+  /** Google Drive sign-in: Worker secrets, set in the Cloudflare dashboard. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 export interface SessionUser {

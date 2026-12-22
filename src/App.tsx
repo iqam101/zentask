@@ -11,6 +11,7 @@ import InvoicePage from './pages/InvoicePage';
 import Tasks from './pages/Tasks';
 import Team from './pages/Team';
 import Company from './pages/Company';
+import DrivePage from './pages/Drive';
 import SettingsPage from './pages/Settings';
 
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/tasks" element={<PageBody><Tasks /></PageBody>} />
         <Route path="/team" element={<PageBody><Team /></PageBody>} />
         <Route path="/company" element={<PageBody><Company /></PageBody>} />
+        <Route path="/drive" element={<PageBody><DrivePage /></PageBody>} />
         <Route path="/settings" element={<PageBody><SettingsPage /></PageBody>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

@@ -17,6 +17,12 @@ export async function downloadPdf(el: HTMLElement, filename: string) {
   await html2pdf().set(options(filename)).from(el).save();
 }
 
+/** The rendered PDF as a file, for saving to Google Drive. */
+export async function pdfBlob(el: HTMLElement, filename: string): Promise<Blob> {
+  const html2pdf = await lib();
+  return html2pdf().set(options(filename)).from(el).outputPdf('blob');
+}
+
 /** Base64 (no data: prefix) of the rendered PDF, for email attachments. */
 export async function pdfBase64(el: HTMLElement, filename: string): Promise<string> {
   const html2pdf = await lib();

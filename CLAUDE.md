@@ -39,3 +39,12 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
 - Deactivated clients are not billed. When activated again, billing resumes that month (`clients.status_changed_at`).
 - The look follows V1 (`../ZentaskV1`): greeting header on every page, full-width pages, purple sidebar, row lists.
 - Admins are Iqam and Nabeel. Never commit passwords, tokens or `.dev.vars`.
+
+## Google Drive
+
+- `worker/drive.ts` (`/api/drive/*`, admins only) and `src/pages/Drive.tsx`. One shared Google account, connected in
+  Settings → Google Drive. The encrypted refresh token is in `drive_connection`; never put it in `settings`.
+- Needs the Worker secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (type Secret in the Cloudflare dashboard).
+  Changing the client secret means connecting again.
+- Deleting only moves files to Google's trash. Invoice PDFs go to Zenthoz / Invoices / client / year, and saving an
+  invoice again replaces the same file.

@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { KeyRound, Plus, Trash2, UserCheck, UserX } from 'lucide-react';
+import { HardDrive, KeyRound, Plus, Trash2, UserCheck, UserX } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useApi } from '@/lib/hooks';
+import type { DriveStatus } from '@/lib/drive';
 import { useAuth, type User } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import { saveSetting, useSettings } from '@/lib/settings';
 import type { AppSettings } from '@/lib/types';
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, Tabs, Textarea, Toggle, useAction } from '@/components/ui';
 
-type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email' | 'dashboard';
+type Tab = 'account' | 'admins' | 'branding' | 'invoice' | 'email' | 'drive' | 'dashboard';
 
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
@@ -26,6 +28,7 @@ export default function SettingsPage() {
           { value: 'branding', label: 'Branding & bank' },
           { value: 'invoice', label: 'Invoices' },
           { value: 'email', label: 'Email' },
+          { value: 'drive', label: 'Google Drive' },
           { value: 'dashboard', label: 'Dashboard' },
         ]}
       />
@@ -34,6 +37,7 @@ export default function SettingsPage() {
       {tab === 'branding' && <BrandingSettings />}
       {tab === 'invoice' && <InvoiceSettingsForm />}
       {tab === 'email' && <EmailSettingsForm />}
+      {tab === 'drive' && <DriveSettings />}
       {tab === 'dashboard' && <DashboardSettingsForm />}
     </div>
   );
@@ -247,6 +251,61 @@ function EmailSettingsForm() {
   );
 }
 
+const DRIVE_RESULT: Record<string, string> = {
+  connected: 'Google Drive is connected.',
+  cancelled: 'Connecting was cancelled. Nothing was changed.',
+  expired: 'That sign-in took too long or was opened twice. Please try again.',
+  permission: 'Google Drive access was not ticked on the Google screen. Try again and allow it.',
+  failed: 'Google did not accept the sign-in. Check that both Google keys in Cloudflare are correct, then try again.',
+  keys: 'The two Google keys are not saved in Cloudflare yet.',
+};
+
+function DriveSettings() {
+  const [params] = useSearchParams();
+  const { data, error, reload } = useApi<DriveStatus>('/drive/status');
+  const { busy, run } = useAction();
+  const result = params.get('result');
+  if (error) return <Card className="max-w-2xl p-4 text-sm text-red-600">{error}</Card>;
+  if (!data) return <Spinner />;
+  const connect = () => window.location.assign('/api/drive/connect');
+  const disconnect = () =>
+    window.confirm('Disconnect Google Drive? Your files stay in Google Drive, but Zen Task can no longer open them.') &&
+    run(async () => {
+      await api('/drive/connection', { method: 'DELETE' });
+      reload();
+    }, 'Google Drive disconnected');
+  return (
+    <Card className="max-w-2xl p-4 md:p-5">
+      {result && DRIVE_RESULT[result] && (result !== 'connected' || data.connected) && (
+        <p role="status" className={`mb-4 rounded-lg px-3 py-2 text-sm ${result === 'connected' ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>{DRIVE_RESULT[result]}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <HardDrive className="h-6 w-6 text-brand-500" />
+        <div className="min-w-[200px] flex-1">
+          <div className="flex items-center gap-2 font-medium">Google Drive <Badge tone={data.connected ? 'green' : 'gray'}>{data.connected ? 'Connected' : 'Not connected'}</Badge></div>
+          <div className="truncate text-sm text-ink-soft">
+            {data.connected ? `${data.email} · connected by ${data.connected_by} on ${fmtDate(data.connected_at)}` : 'Save invoices to Drive and manage your files in Zen Task.'}
+          </div>
+        </div>
+        {data.connected ? (
+          <>
+            <Button variant="secondary" onClick={connect}>Change account</Button>
+            <Button variant="danger" loading={busy} onClick={disconnect}>Disconnect</Button>
+          </>
+        ) : (
+          <Button disabled={!data.configured} onClick={connect}>Connect Google Drive</Button>
+        )}
+      </div>
+      {!data.configured && (
+        <p className="mt-4 text-sm text-ink-soft">
+          First add two secrets to the zentask worker in Cloudflare: <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>. Then refresh this page.
+        </p>
+      )}
+      <p className="mt-4 text-xs text-ink-faint">All admins can see and change every file in the connected Drive.</p>
+    </Card>
+  );
+}
+
 function DashboardSettingsForm() {
   const settings = useSettings();
   const [currencies, setCurrencies] = useState('');
@@ -258,7 +317,7 @@ function DashboardSettingsForm() {
     setClocks((settings.dashboard?.clocks ?? ['America/Los_Angeles', 'Asia/Dubai', 'Europe/London', 'Europe/Berlin']).join(', '));
   }, [settings]);
   if (!settings) return <Spinner />;
-  const list = (s: string) => s.split(/[s,]+/).map((x) => x.trim()).filter(Boolean);
+  const list = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
   const save = () =>
     run(async () => {
       const zones = list(clocks);
