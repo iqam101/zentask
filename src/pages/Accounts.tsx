@@ -16,12 +16,28 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Sp
 
 type Tab = 'ledger' | 'invoices' | 'receivables' | 'stripe' | 'bills' | 'payroll';
 
+/** Banks and payment sites, opened in a new tab. Logos are in public/brand/links. */
+const BANK_LINKS = [
+  { name: 'Stripe', url: 'https://dashboard.stripe.com/login', logo: '/brand/links/stripe.png' },
+  { name: 'HNB Online Banking', url: 'https://onlinebanking.hnb.lk/app/dashboard', logo: '/brand/links/hnb.png' },
+  { name: 'iFAST Global Bank', url: 'https://www.ifastgb.com/en/home', logo: '/brand/links/ifast.png' },
+];
+
 export default function Accounts() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'ledger';
   return (
     <div>
       <PageHeader title="Accounts" subtitle="Ledger, invoices, client payments and payment links" />
+      <div className="mb-4 grid grid-cols-3 gap-2 sm:gap-3">
+        {BANK_LINKS.map((b) => (
+          <a key={b.url} href={b.url} target="_blank" rel="noopener noreferrer" title={`Open ${b.name}`} className="card flex flex-col items-center gap-2 p-3 text-center transition-shadow hover:shadow-medium sm:flex-row sm:gap-3 sm:text-left">
+            <img src={b.logo} alt="" className="h-10 w-14 shrink-0 object-contain" />
+            <span className="min-w-0 text-xs font-medium sm:flex-1 sm:text-sm">{b.name}</span>
+            <ExternalLink className="hidden h-4 w-4 shrink-0 text-ink-faint sm:block" />
+          </a>
+        ))}
+      </div>
       <Tabs<Tab> full
         className="mb-4"
         value={tab}
