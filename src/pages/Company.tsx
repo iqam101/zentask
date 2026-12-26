@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { Check, ExternalLink, Plus, Star, Trash2, X } from 'lucide-react';
 import { db } from '@/lib/api';
 import { fmtDate, money } from '@/lib/format';
+import { DemoSites } from '@/components/DemoSites';
 import { CrudList } from '@/components/CrudList';
 import { Badge, Button, Card, Empty, Input, PageHeader, Spinner, Tabs, confirmDelete, cx, useAction } from '@/components/ui';
 
-type Tab = 'notes' | 'links' | 'packages' | 'reviews' | 'goals' | 'documents';
+type Tab = 'notes' | 'links' | 'packages' | 'websites' | 'systems' | 'reviews' | 'goals' | 'documents';
 
 export default function Company() {
   const [tab, setTab] = useState<Tab>('notes');
   return (
     <div>
-      <PageHeader title="Zenthoz" subtitle="Company notes, links, service packages, reviews, goals and documents" />
+      <PageHeader title="Zenthoz" subtitle="Company notes, links, service packages, websites, systems, reviews, goals and documents" />
       <Tabs<Tab> full
         className="mb-4"
         value={tab}
@@ -20,6 +21,8 @@ export default function Company() {
           { value: 'notes', label: 'Quick notes' },
           { value: 'links', label: 'Links' },
           { value: 'packages', label: 'Packages' },
+          { value: 'websites', label: 'Websites' },
+          { value: 'systems', label: 'Systems' },
           { value: 'reviews', label: 'Reviews' },
           { value: 'goals', label: 'Goals' },
           { value: 'documents', label: 'Documents' },
@@ -55,6 +58,8 @@ export default function Company() {
           mobile={(r: any) => ({ title: r.name, subtitle: r.category, right: money(r.price) })}
         />
       )}
+      {tab === 'websites' && <DemoSites key="website" kind="website" />}
+      {tab === 'systems' && <DemoSites key="system" kind="system" />}
       {tab === 'reviews' && (
         <CrudList
           table="platform_reviews"

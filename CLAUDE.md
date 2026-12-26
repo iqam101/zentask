@@ -54,6 +54,11 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
   `clients.logo_url` (checked by `worker/logo.ts`).
 - The OpenRouter key is encrypted in `app_secrets` (`worker/ai.ts`). AI runs only when someone clicks an AI button.
 
+## Websites and systems
+
+- Zenthoz → Websites / Systems: `demo_sites`, `worker/demos.ts`, `src/components/DemoSites.tsx`. Demo passwords are encrypted
+  with the same key as `app_secrets`; keep the table out of `TABLES` in `crud.ts`, and never put real client logins in tests.
+
 ## Google Drive
 
 - `worker/drive.ts` (`/api/drive/*`, admins only) and `src/pages/Drive.tsx`. One shared Google account, connected in

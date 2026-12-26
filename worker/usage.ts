@@ -21,7 +21,7 @@ const PARTS: [string, RegExp][] = [
   ['Team', /employee/],
   ['Plan Board', /\bplans\b/],
   ['Tasks & notes', /\btasks\b|sticky_/],
-  ['Company', /quotation_packages|important_links|company_|platform_reviews/],
+  ['Company', /demo_sites|quotation_packages|important_links|company_|platform_reviews/],
   ['Settings', /\bsettings\b/],
   ['Database updates & checks', /pragma|sqlite_|d1_migrations|create table|alter table/],
 ];

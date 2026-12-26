@@ -25,6 +25,7 @@ import { cleanEmailSettings, planAutoEmails, runAutoEmails } from './autoEmails'
 import { usage } from './usage';
 import { drive } from './drive';
 import { ai } from './ai';
+import { demos } from './demos';
 import { checkLogo, logoFromSite } from './logo';
 import { receivePayment, undoReceipt } from './receipts';
 
@@ -342,6 +343,7 @@ app.post('/email/auto/preview', async (c) => c.json(await planAutoEmails(c.env, 
 app.route('/email', email);
 app.route('/usage', usage);
 app.route('/ai', ai);
+app.route('/demos', demos);
 
 // ───────────── Generic table CRUD ─────────────
 const guard = (table: string, write = false) => {
