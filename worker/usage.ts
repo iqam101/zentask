@@ -20,6 +20,7 @@ const PARTS: [string, RegExp][] = [
   ['Clients & contracts', /\bclients\b|\bcontracts\b|client_/],
   ['Team', /employee/],
   ['Plan Board', /\bplans\b/],
+  ['Ads & posts', /content_posts/],
   ['Tasks & notes', /\btasks\b|sticky_/],
   ['Company', /demo_sites|quotation_packages|important_links|company_|platform_reviews/],
   ['Settings', /\bsettings\b/],

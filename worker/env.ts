@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   APP_NAME: string;
+  APP_URL: string;
   CRM_URL: string;
   /** For Settings → Cloudflare usage */
   CF_ACCOUNT_ID: string;

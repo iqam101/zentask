@@ -24,6 +24,7 @@ import { checkRelayUrl, email, mailSettings } from './email';
 import { cleanEmailSettings, planAutoEmails, runAutoEmails } from './autoEmails';
 import { usage } from './usage';
 import { drive } from './drive';
+import { marketing, publicMedia, publishDue, syncPosts } from './marketing';
 import { ai } from './ai';
 import { demos } from './demos';
 import { checkLogo, logoFromSite } from './logo';
@@ -54,6 +55,8 @@ app.post('/auth/logout', async (c) => {
   await destroySession(c);
   return c.json({ ok: true });
 });
+
+app.route('/media', publicMedia);
 
 // Everything below needs a signed-in user.
 app.use('*', async (c, next) => {
@@ -344,6 +347,7 @@ app.route('/email', email);
 app.route('/usage', usage);
 app.route('/ai', ai);
 app.route('/demos', demos);
+app.route('/marketing', marketing);
 
 // ───────────── Generic table CRUD ─────────────
 const guard = (table: string, write = false) => {
@@ -416,15 +420,15 @@ app.all('*', (c) => c.json({ error: 'Not found' }, 404));
 export default {
   fetch: app.fetch,
   // Daily (see "triggers" in wrangler.jsonc): create recurring dues and the new month's draft invoices.
-  // Later the same morning: automatic emails, with two more runs for anything that failed or didn't fit.
+  // Every 15 minutes: approved social posts that are due; each hour, new posts from the planner sheet.
+  // At 03:30, 03:45 and 04:00 UTC: automatic emails, where the later runs pick up anything that failed or didn't fit.
   async scheduled(event, env, ctx) {
     if (event.cron !== '30 0 * * *') {
-      ctx.waitUntil(
-        runAutoEmails(env).then(
-          (r) => console.log('automatic emails', r),
-          (e) => console.error('automatic emails failed', e),
-        ),
-      );
+      const at = new Date(event.scheduledTime).toISOString().slice(11, 16);
+      const job = (name: string, p: Promise<unknown>) => ctx.waitUntil(p.then((r) => r && console.log(name, r), (e) => console.error(`${name} failed`, e)));
+      job('posts', publishDue(env, env.APP_URL));
+      if (at.endsWith(':00')) job('planner sheet', syncPosts(env).catch((e) => { if (e?.status !== 409) throw e; }));
+      if (['03:30', '03:45', '04:00'].includes(at)) job('automatic emails', runAutoEmails(env));
       return;
     }
     ctx.waitUntil(

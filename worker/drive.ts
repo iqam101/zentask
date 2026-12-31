@@ -4,6 +4,7 @@ import type { AppEnv, Env } from './env';
 import { HttpError, now } from './env';
 import { getRow } from './crud';
 import { decrypt, encrypt } from './secrets';
+import { statsCallback } from './marketing';
 import type { Invoice } from './billing';
 
 /**
@@ -68,7 +69,7 @@ async function accessToken(env: Env): Promise<string> {
 }
 
 // ───────────── Google requests ─────────────
-async function google(env: Env, url: string, init: RequestInit = {}): Promise<Response> {
+export async function google(env: Env, url: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${await accessToken(env)}`);
   const res = await fetch(url, { ...init, headers });
@@ -151,7 +152,7 @@ drive.get('/status', async (c) => {
   return c.json({ configured: configured(c.env), connected: !!conn, email: conn?.email ?? null, connected_at: conn?.connected_at ?? null, connected_by: conn?.connected_by ?? null });
 });
 
-const redirectUri = (c: Context<AppEnv>) => `${new URL(c.req.url).origin}/api/drive/callback`;
+export const redirectUri = (c: Context<AppEnv>) => `${new URL(c.req.url).origin}/api/drive/callback`;
 const cookiePath = '/api/drive';
 
 drive.get('/connect', (c) => {
@@ -171,6 +172,8 @@ drive.get('/connect', (c) => {
 });
 
 drive.get('/callback', async (c) => {
+  const other = await statsCallback(c);
+  if (other) return other;
   const done = (result: string) => c.redirect(`/settings?tab=drive&result=${result}`);
   const expected = getCookie(c, STATE_COOKIE);
   deleteCookie(c, STATE_COOKIE, { path: cookiePath });

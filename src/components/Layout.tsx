@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import {
-  CheckSquare, ClipboardList, Users, ListChecks, UserCheck, Building2, Table2, Wallet, Settings, LogOut, ExternalLink, Menu, HardDrive, ChevronLeft, ChevronRight,
+  CheckSquare, ClipboardList, Users, ListChecks, UserCheck, Building2, Table2, Wallet, Settings, LogOut, ExternalLink, Megaphone, Menu, Search, HardDrive, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { EASE, animate } from '@/lib/motion';
@@ -10,13 +10,15 @@ import { MiniCalendar } from './MiniCalendar';
 import { Modal, cx } from './ui';
 
 // The desktop sidebar shows Settings and Logout at the bottom, like V1.
-// `gap` starts a new small group: daily work, the company, then money and files.
+// `gap` starts a new small group: daily work, marketing, the company, then money and files.
 // Same names, icons and order as V1 (Leads → CRM, which opens the Zenthoz CRM).
 const NAV = [
   { to: '/', label: 'Dashboard', icon: CheckSquare, end: true },
   { to: '/clients', label: 'Clients', icon: Users },
   { to: '/tasks', label: 'Client Tasks', icon: ListChecks },
   { to: '/plans', label: 'Plan Board', icon: ClipboardList },
+  { to: '/ads', label: 'Ads', icon: Megaphone, gap: true },
+  { to: '/seo', label: 'SEO', icon: Search },
   { to: '/team', label: 'Employees', icon: UserCheck, gap: true },
   { to: '/company', label: 'Zenthoz', icon: Building2 },
   { to: 'crm', label: 'CRM', icon: Table2, external: true },
