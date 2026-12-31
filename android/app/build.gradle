@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' version '9.2.1' }
+
+def keys = new Properties()
+def keyFile = rootProject.file('keystore.properties')
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+
+android {
+    namespace 'com.zenthoz.zentask'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.zenthoz.zentask'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'BASE', '"https://zentask.iqam4000.workers.dev"'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile file(keys['storeFile'])
+                storePassword keys['storePassword']
+                keyAlias keys['keyAlias']
+                keyPassword keys['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.test'; buildConfigField 'String', 'BASE', '"http://localhost:8791"' } // a test copy on the computer, through adb reverse
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keyFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation 'androidx.work:work-runtime:2.11.2' }

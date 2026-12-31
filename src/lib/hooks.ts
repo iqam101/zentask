@@ -37,6 +37,12 @@ export function useApi<T>(path: string | null, deps: unknown[] = []) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
 
+  // The Android app says when it comes back to the front, so its pages are never old.
+  useEffect(() => {
+    window.addEventListener('zen:resume', reload);
+    return () => window.removeEventListener('zen:resume', reload);
+  }, [reload]);
+
   return { data, setData, error, loading, reload };
 }
 

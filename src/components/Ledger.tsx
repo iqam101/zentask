@@ -1,3 +1,4 @@
+import { saveInApp } from '@/lib/native';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -92,12 +93,14 @@ export function Ledger() {
     load();
   };
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
     const rows = [['Date', 'Description', 'Category', 'Income', 'Expense', 'Balance'], [`${month}-01`, 'Balance brought forward', '', '', '', String(opening)]];
     monthRows.forEach((r) => rows.push([r.entry_date, r.description, r.category ?? '', String(r.income || ''), String(r.expense || ''), String(r.balance)]));
     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const file = new Blob([csv], { type: 'text/csv' });
+    if (await saveInApp(file, `ledger-${month}.csv`)) return;
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.href = URL.createObjectURL(file);
     a.download = `ledger-${month}.csv`;
     a.click();
   };

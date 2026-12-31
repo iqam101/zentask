@@ -24,6 +24,7 @@ import { checkRelayUrl, email, mailSettings } from './email';
 import { cleanEmailSettings, planAutoEmails, runAutoEmails } from './autoEmails';
 import { usage } from './usage';
 import { drive } from './drive';
+import { alerts } from './alerts';
 import { marketing, publicMedia, publishDue, syncPosts } from './marketing';
 import { ai } from './ai';
 import { demos } from './demos';
@@ -96,6 +97,7 @@ app.patch('/auth/me', async (c) => {
   return c.json({ user });
 });
 
+app.get('/alerts', async (c) => c.json(await alerts(c.env)));
 app.route('/drive', drive);
 
 // ───────────── Admin logins ─────────────

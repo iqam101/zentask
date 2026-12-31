@@ -100,3 +100,9 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
 - Approve first, then it posts: a post goes out only with status `approved`, exactly as approved. The 15-minute cron publishes to Facebook and Instagram; over 6 hours late becomes
   `missed`. Anything that stopped half way becomes `failed`, for a person to check. Never add code that creates, starts or pays for ads.
 - Files, designs and the daily Claude task's instructions are in `D:\Zenthoz\Marketing` on Iqam's computer (PLAN.md there has the offer, tone and rules).
+
+## Android app
+- `android/`: a small native shell (no framework) around the live site, so web releases show up in the app without a new APK. It adds file saving (`ZenApp` bridge, `src/lib/native.ts`), uploads,
+  links that open other apps, an offline screen and notifications. `AlertWorker` asks `/api/alerts` (`worker/alerts.ts`) about every 30 minutes with the app's sign-in; each alert id shows once.
+- Build: `cd android && ./gradlew assembleRelease` (JDK 17). The signing key is in `D:\Zenthoz\ZenTask-signing`, never in git; without it updates can't be installed over the old app. Raise `versionCode` each time.
+- The debug build is a separate "Zen Task TEST" app for a local copy on port 8791 (`adb reverse tcp:8791 tcp:8791`).

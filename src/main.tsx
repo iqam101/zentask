@@ -6,6 +6,15 @@ import { AuthProvider } from './lib/auth';
 import { ToastProvider } from './components/ui';
 import './index.css';
 
+// After a release, a page left open can ask for a file that no longer exists: load the new version, at most once a minute.
+window.addEventListener('vite:preloadError', (e) => {
+  const last = Number(sessionStorage.getItem('reloaded') ?? 0);
+  if (Date.now() - last < 60_000) return;
+  e.preventDefault();
+  sessionStorage.setItem('reloaded', String(Date.now()));
+  location.reload();
+});
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>

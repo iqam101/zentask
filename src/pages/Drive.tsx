@@ -1,3 +1,4 @@
+import { native } from '@/lib/native';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -425,7 +426,7 @@ function Preview({ file }: { file: DriveFile }) {
   const [text, setText] = useState<string | null>(null);
   const [pdf, setPdf] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fallback, setFallback] = useState(kind === 'picture');
+  const [fallback, setFallback] = useState(kind === 'picture' || (!!native && kind === 'pdf')); // Android's web view can't show PDFs
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {

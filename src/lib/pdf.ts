@@ -1,3 +1,5 @@
+import { native, saveInApp } from './native';
+
 // PDF export of the on-screen document. html2pdf is loaded on demand (it's large).
 const options = (filename: string) => ({
   margin: 0,
@@ -13,6 +15,10 @@ async function lib() {
 }
 
 export async function downloadPdf(el: HTMLElement, filename: string) {
+  if (native) {
+    await saveInApp(await pdfBlob(el, filename), filename);
+    return;
+  }
   const html2pdf = await lib();
   await html2pdf().set(options(filename)).from(el).save();
 }
