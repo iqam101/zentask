@@ -6,7 +6,7 @@ import {
 import { useApi } from '@/lib/hooks';
 import { fmtDate } from '@/lib/format';
 import { FOLDER, canDownload, driveApi, driveLink, fileSize, previewKind, target, type DriveFile, type DriveStatus } from '@/lib/drive';
-import { Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useAction, useToast } from '@/components/ui';
+import { ask, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useAction, useToast } from '@/components/ui';
 
 type View = 'files' | 'all' | 'shared' | 'trash';
 type Crumb = { id: string; name: string };
@@ -187,9 +187,9 @@ function Browser({ email }: { email: string | null }) {
     load();
   };
 
-  const trash = (list: DriveFile[]) => {
+  const trash = async (list: DriveFile[]) => {
     const what = list.length === 1 ? `"${list[0].name}"` : `${list.length} items`;
-    if (!window.confirm(`Move ${what} to Google's trash?${list.some((f) => f.mimeType === FOLDER) ? ' Everything inside a folder goes too.' : ''} You can restore from the Trash tab for 30 days.`)) return;
+    if (!(await ask(`Move ${what} to Google's trash?${list.some((f) => f.mimeType === FOLDER) ? ' Everything inside a folder goes too.' : ''} You can restore from the Trash tab for 30 days.`))) return;
     setPreview(null);
     each(list, (f) => driveApi.trash(f.id), 'Moved to trash');
   };
@@ -453,7 +453,7 @@ function Preview({ file }: { file: DriveFile }) {
   if (fallback)
     return (
       <div className="text-center">
-        {!loaded && <Spinner />}
+        {!loaded && <Spinner label="Loading…" />}
         <img src={`/api/drive/files/${file.id}/thumb`} alt={`First page of ${file.name}`} className="mx-auto max-h-[66dvh] max-w-full" onLoad={() => setLoaded(true)} onError={() => setError('none')} />
         {loaded && <p className="mt-2 text-xs text-ink-faint">Only the first page is shown. Download the file or open it in Google Drive to see everything.</p>}
       </div>
@@ -461,20 +461,20 @@ function Preview({ file }: { file: DriveFile }) {
   if (kind === 'image')
     return (
       <>
-        {!loaded && <Spinner />}
+        {!loaded && <Spinner label="Loading…" />}
         <img src={src} alt={file.name} className="mx-auto max-h-[70dvh] max-w-full" onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setFallback(true); }} />
       </>
     );
   if (kind === 'video') return <video src={src} controls className="mx-auto max-h-[70dvh] max-w-full" onError={() => setFallback(true)} />;
   if (kind === 'audio') return <audio src={src} controls className="w-full" onError={() => setError('This audio can\'t be played here')} />;
   if (kind === 'text')
-    return text === null ? <Spinner /> : (
+    return text === null ? <Spinner label="Loading…" /> : (
       <>
         <pre className="whitespace-pre-wrap break-words text-xs">{text || 'This file is empty.'}</pre>
         {Number(file.size) > TEXT_LIMIT && <p className="mt-3 text-xs text-ink-faint">Only the beginning is shown. Download the file to see everything.</p>}
       </>
     );
-  return !pdf ? <Spinner /> : (
+  return !pdf ? <Spinner label="Loading…" /> : (
     <>
       <iframe src={pdf} title={file.name} className="h-[70dvh] w-full rounded border-0" />
       <a href={src} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-medium text-brand-600 underline md:hidden">Open full screen</a>
@@ -527,7 +527,7 @@ function MoveDialog({ files, onClose, onMove }: { files: DriveFile[]; onClose: (
       {error ? (
         <Empty title={error} />
       ) : !folders ? (
-        <Spinner />
+        <Spinner label="Loading…" />
       ) : (
         <div className="space-y-1">
           {targets.map((f) => (

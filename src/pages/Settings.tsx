@@ -8,7 +8,7 @@ import { useAuth, type User } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import { saveSetting, useSettings } from '@/lib/settings';
 import type { AppSettings } from '@/lib/types';
-import { Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, Tabs, Textarea, useAction } from '@/components/ui';
+import { ask, Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, Tabs, Textarea, useAction } from '@/components/ui';
 
 import EmailSettingsPage from './EmailSettings';
 import AiSettings from './AiSettings';
@@ -129,7 +129,7 @@ function Admins() {
                 <Button size="icon" variant="ghost" title={r.is_active ? 'Disable login' : 'Enable login'} onClick={() => run(async () => { await api(`/users/${r.id}`, { method: 'PATCH', body: { is_active: !r.is_active } }); load(); })}>
                   {r.is_active ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
                 </Button>
-                <Button size="icon" variant="ghost" title="Delete" onClick={() => window.confirm(`Delete ${r.name}'s login?`) && run(async () => { await api(`/users/${r.id}`, { method: 'DELETE' }); load(); }, 'Deleted')}><Trash2 className="h-4 w-4 text-red-500" /></Button>
+                <Button size="icon" variant="ghost" title="Delete" onClick={async () => (await ask(`Delete ${r.name}'s login?`)) && run(async () => { await api(`/users/${r.id}`, { method: 'DELETE' }); load(); }, 'Deleted')}><Trash2 className="h-4 w-4 text-red-500" /></Button>
               </>
             )}
           </div>
@@ -251,8 +251,8 @@ function DriveSettings() {
   if (error) return <Card className="max-w-2xl p-4 text-sm text-red-600">{error}</Card>;
   if (!data) return <Spinner />;
   const connect = () => window.location.assign('/api/drive/connect');
-  const disconnect = () =>
-    window.confirm('Disconnect Google Drive? Your files stay in Google Drive, but Zen Task can no longer open them.') &&
+  const disconnect = async () =>
+    (await ask('Disconnect Google Drive? Your files stay in Google Drive, but Zen Task can no longer open them.')) &&
     run(async () => {
       await api('/drive/connection', { method: 'DELETE' });
       reload();

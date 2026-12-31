@@ -6,7 +6,7 @@ import { fmtDate, fmtMonth, money, rid, todayISO } from '@/lib/format';
 import { planReceipt, receiptKey, unlinkedInvoices, type ReceiptLine } from '@/lib/receive';
 import type { Invoice, Payment, Receipt } from '@/lib/types';
 import { METHODS } from './RecordPayment';
-import { Badge, Button, Card, Field, Input, Modal, Select, Toggle, useAction } from './ui';
+import { ask, Badge, Button, Card, Field, Input, Modal, Select, Toggle, useAction } from './ui';
 
 const endOfMonth = () => `${todayISO().slice(0, 7)}-31`;
 const sum = (rows: ReceiptLine[], k: 'owed' | 'pays') => Math.round(rows.reduce((s, l) => s + l[k], 0) * 100) / 100;
@@ -124,7 +124,7 @@ export function ReceiptHistory({ receipts, onChanged }: { receipts: Receipt[]; o
                 </li>
               ))}
             </ul>
-            <Button size="sm" variant="ghost" className="mt-2" loading={busy} icon={<Undo2 className="h-3.5 w-3.5" />} onClick={() => window.confirm(`Undo this payment of ${money(r.amount)}? The months it paid become unpaid again and its ledger entry is removed.`) && run(async () => { await api(`/receipts/${r.id}`, { method: 'DELETE' }); onChanged(); }, 'Payment undone')}>Undo this payment</Button>
+            <Button size="sm" variant="ghost" className="mt-2" loading={busy} icon={<Undo2 className="h-3.5 w-3.5" />} onClick={async () => (await ask(`Undo this payment of ${money(r.amount)}? The months it paid become unpaid again and its ledger entry is removed.`)) && run(async () => { await api(`/receipts/${r.id}`, { method: 'DELETE' }); onChanged(); }, 'Payment undone')}>Undo this payment</Button>
           </details>
         ))}
       </Card>

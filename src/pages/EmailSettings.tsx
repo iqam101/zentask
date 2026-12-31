@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import { autoSettings, senderOf, type AutoEmails, type EmailSettings, type MailboxId, type Sender } from '@/lib/mailText';
 import { saveSetting, useSettings } from '@/lib/settings';
-import { Badge, Button, Card, Field, Input, Modal, Spinner, Textarea, Toggle, useAction, useToast } from '@/components/ui';
+import { ask, Badge, Button, Card, Field, Input, Modal, Spinner, Textarea, Toggle, useAction, useToast } from '@/components/ui';
 
 interface Status { can_store: boolean; relay_url: string; relay_downloaded: boolean; accounts: string | null; services: string | null; ready: boolean }
 interface Planned { client: string; to: string; cc?: string; mailbox: MailboxId; reason: string; subject: string; body: string }
@@ -108,7 +108,7 @@ function Mailbox({ box, v, setV, save, status, reload }: Part & { box: (typeof B
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" loading={busy} disabled={!savedAt} onClick={() => test()}>Test sign-in</Button>
-        {savedAt && <Button size="sm" variant="ghost" onClick={() => window.confirm(`Remove the saved password for ${s.from_email}? Zen Task can't send from it until you add it again.`) && run(async () => { await api(`/email/mailbox/${box.id}`, { method: 'DELETE' }); reload(); }, 'Password removed')}>Remove password</Button>}
+        {savedAt && <Button size="sm" variant="ghost" onClick={async () => (await ask(`Remove the saved password for ${s.from_email}? Zen Task can't send from it until you add it again.`)) && run(async () => { await api(`/email/mailbox/${box.id}`, { method: 'DELETE' }); reload(); }, 'Password removed')}>Remove password</Button>}
       </div>
     </Card>
   );

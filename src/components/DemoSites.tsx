@@ -75,7 +75,7 @@ export function DemoSites({ kind }: { kind: Kind }) {
                   {d.url && <SiteLink url={d.url} />}
                 </div>
                 <Button size="icon" variant="ghost" aria-label={`Edit ${d.name}`} onClick={() => setEditing(d)}><Pencil className="h-4 w-4" /></Button>
-                <Button size="icon" variant="ghost" aria-label={`Delete ${d.name}`} onClick={async () => { if (confirmDelete(`"${d.name}" and its logins`)) { await run(() => api(`/demos/${d.id}`, { method: 'DELETE' }), 'Deleted'); reload(); } }}><Trash2 className="h-4 w-4" /></Button>
+                <Button size="icon" variant="ghost" aria-label={`Delete ${d.name}`} onClick={async () => { if (await confirmDelete(`"${d.name}" and its logins`)) { await run(() => api(`/demos/${d.id}`, { method: 'DELETE' }), 'Deleted'); reload(); } }}><Trash2 className="h-4 w-4" /></Button>
               </div>
               {d.logins.map((l) => <LoginRow key={l.id} login={l} siteUrl={d.url} common={common} copy={copy} />)}
               {d.notes && <p className="mt-3 whitespace-pre-wrap text-sm text-ink-soft">{d.notes}</p>}
@@ -101,7 +101,7 @@ const SiteLink = ({ url }: { url: string }) => (
 function LoginRow({ login: l, siteUrl, common, copy }: { login: Login; siteUrl: string | null; common: string; copy: (v: string, what: string) => void }) {
   const [show, setShow] = useState(false);
   const password = l.common ? common : l.password;
-  const small = 'rounded p-1.5 text-ink-faint hover:bg-brand-100 hover:text-ink';
+  const small = 'hit rounded p-1.5 text-ink-faint hover:bg-brand-100 hover:text-ink';
   return (
     <div className="mt-3 rounded-lg bg-[#f8f6f9] px-3 py-2 text-sm">
       {l.label && <div className="font-medium">{l.label}</div>}
@@ -147,7 +147,7 @@ function DemoForm({ start, niches, common, onClose, onSaved }: { start: Demo; ni
         <div className="space-y-3 sm:col-span-2">
           {d.logins.map((l, i) => (
             <div key={l.id ?? `new${i}`} className="rounded-lg border border-[#e2dce7] p-3">
-              <div className="mb-2 flex items-center justify-between"><span className="text-sm font-medium">Login {i + 1}</span><button type="button" aria-label={`Remove login ${i + 1}`} className="rounded p-1 text-ink-faint hover:text-red-600" onClick={() => setD({ ...d, logins: d.logins.filter((_, n) => n !== i) })}><X className="h-4 w-4" /></button></div>
+              <div className="mb-2 flex items-center justify-between"><span className="text-sm font-medium">Login {i + 1}</span><button type="button" aria-label={`Remove login ${i + 1}`} className="hit rounded p-1 text-ink-faint hover:text-red-600" onClick={() => setD({ ...d, logins: d.logins.filter((_, n) => n !== i) })}><X className="h-4 w-4" /></button></div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="Portal"><Input placeholder="e.g. Admin, Staff, Customer" value={l.label} onChange={(e) => setLogin(i, { label: e.target.value })} /></Field>
                 <Field label="Portal link (if different)"><Input inputMode="url" value={l.url} onChange={(e) => setLogin(i, { url: e.target.value })} /></Field>

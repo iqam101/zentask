@@ -87,3 +87,9 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
   when it changes. The browser reuses page data for up to a minute (`src/lib/api.ts`); any change clears it.
 - `worker/usage.ts` reads Cloudflare's analytics with a token that only has Account Analytics: Read.
   When you add a table, add it to `PARTS` there.
+
+## Look, motion and touch
+- Timings live in `src/lib/motion.ts` (`EASE`, `animate`, `useFlip`) and as CSS variables in `src/index.css`. Reuse them; move only transform, scale and opacity; everything must respect reduced motion.
+- Phones first: anything pressable is about 44px (`Button` sizes do this; add `hit` to small icon buttons and text links). `CheckBox`, `Tabs`, `Modal`, `Spinner` and toasts in `src/components/ui.tsx` already have their motion.
+- Use `await ask('Remove this? What happens next.')` or `await confirmDelete(...)`, never `window.confirm`.
+- References: 21ar/open-ui (interaction guides), emilkowalski/vaul (sheet timing), emilkowalski/sonner (toasts). Nothing is copied from them and no library was added.

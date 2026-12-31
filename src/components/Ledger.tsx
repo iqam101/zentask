@@ -87,7 +87,7 @@ export function Ledger() {
   };
 
   const del = async (table: string, id: string, extra = '') => {
-    if (!confirmDelete(`this row${extra}`)) return;
+    if (!(await confirmDelete(`this row${extra}`))) return;
     await run(() => db.remove(table, id), 'Deleted');
     load();
   };
@@ -254,7 +254,7 @@ export function Ledger() {
           )}
         </Card>
       </div>
-      <p className="text-xs text-ink-faint">Payments recorded on invoices are added here automatically. See <Link to="/accounts?tab=invoices" className="text-brand-700 hover:underline">Invoices</Link>.</p>
+      <p className="text-xs text-ink-faint">Payments recorded on invoices are added here automatically. See <Link to="/accounts?tab=invoices" className="hit text-brand-700 hover:underline">Invoices</Link>.</p>
 
       {/* Entry dialog */}
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? 'Edit entry' : 'Add ledger entry'}

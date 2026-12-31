@@ -15,7 +15,11 @@ export default {
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', 'Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
       },
+      // Colour changes and the press effect share one transition (see index.css)
+      transitionProperty: { colors: 'color, background-color, border-color, fill, stroke, scale, box-shadow' },
+      transitionTimingFunction: { DEFAULT: 'cubic-bezier(.22,.8,.3,1)', spring: 'cubic-bezier(.3,1.45,.5,1)' },
       boxShadow: {
+        raised: 'inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(63,31,96,.35), 0 3px 8px -3px rgba(63,31,96,.4)',
         card: '0 2px 8px -2px rgba(39,27,50,.08)',
         medium: '0 4px 16px -4px rgba(39,27,50,.12)',
         glow: '0 0 24px rgba(140,60,221,.25)',

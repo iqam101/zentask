@@ -1,24 +1,26 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import {
   CheckSquare, ClipboardList, Users, ListChecks, UserCheck, Building2, Table2, Wallet, Settings, LogOut, ExternalLink, Menu, HardDrive, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { EASE, animate } from '@/lib/motion';
 import { DayHeader } from './DayHeader';
 import { MiniCalendar } from './MiniCalendar';
 import { Modal, cx } from './ui';
 
 // The desktop sidebar shows Settings and Logout at the bottom, like V1.
+// `gap` starts a new small group: daily work, the company, then money and files.
 // Same names, icons and order as V1 (Leads → CRM, which opens the Zenthoz CRM).
 const NAV = [
   { to: '/', label: 'Dashboard', icon: CheckSquare, end: true },
   { to: '/clients', label: 'Clients', icon: Users },
   { to: '/tasks', label: 'Client Tasks', icon: ListChecks },
   { to: '/plans', label: 'Plan Board', icon: ClipboardList },
-  { to: '/team', label: 'Employees', icon: UserCheck },
+  { to: '/team', label: 'Employees', icon: UserCheck, gap: true },
   { to: '/company', label: 'Zenthoz', icon: Building2 },
   { to: 'crm', label: 'CRM', icon: Table2, external: true },
-  { to: '/accounts', label: 'Accounts', icon: Wallet },
+  { to: '/accounts', label: 'Accounts', icon: Wallet, gap: true },
   { to: '/drive', label: 'Drive', icon: HardDrive },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const;
@@ -39,11 +41,22 @@ export function Layout({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const moreActive = !MOBILE_MAIN.some((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)));
 
+  // A new page starts at the top and rises in; going back keeps the browser's own scroll position
+  const page = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  const how = useNavigationType();
+  useLayoutEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (how !== 'POP') window.scrollTo(0, 0);
+    animate(page.current, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE.out });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.pathname]);
+
   useEffect(() => localStorage.setItem('zt_sidebar_collapsed', collapsed ? '1' : '0'), [collapsed]);
 
   const itemClass = (active: boolean) =>
     cx(
-      'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-200',
+      'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-colors',
       collapsed && 'justify-center px-0',
       active ? 'bg-brand-500 text-white shadow-card' : 'text-[#3d2f49] hover:bg-[#efecf1]',
     );
@@ -78,7 +91,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 )}
               </a>
             ) : (
-              <NavLink key={n.to} to={n.to} end={'end' in n && n.end} className={({ isActive }) => itemClass(isActive)} title={n.label}>
+              <NavLink key={n.to} to={n.to} end={'end' in n && n.end} className={({ isActive }) => cx(itemClass(isActive), 'gap' in n && '!mt-4')} title={n.label}>
                 <n.icon className="h-5 w-5 shrink-0" />
                 {!collapsed && <span>{n.label}</span>}
               </NavLink>
@@ -102,7 +115,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
       {/* Mobile top bar */}
       <header className="md:hidden sticky top-0 z-30 flex items-center gap-2 border-b border-[#e6e1e9] bg-white/95 px-4 py-3 backdrop-blur">
-        <button onClick={() => setMoreOpen(true)} className="-ml-1 rounded-lg p-1.5 text-ink-soft hover:bg-[#efecf1]" aria-label="Menu">
+        <button onClick={() => setMoreOpen(true)} className="-my-2 -ml-3 rounded-lg p-3 text-ink-soft hover:bg-[#efecf1]" aria-label="Menu">
           <Menu className="h-5 w-5" />
         </button>
         <h1 className="text-lg font-bold text-gradient">Zen Task</h1>
@@ -110,7 +123,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
       <main className="min-w-0 flex-1 pb-24 md:pb-8">
         <div className="hidden md:block"><DayHeader /></div>
-        {children}
+        <div ref={page}>{children}</div>
       </main>
 
       {/* Mobile bottom nav */}
@@ -121,50 +134,54 @@ export function Layout({ children }: { children: ReactNode }) {
               key={n.to}
               to={n.to}
               end={n.end}
-              className={({ isActive }) => cx('flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium', isActive ? 'text-brand-500' : 'text-ink-faint')}
+              className={({ isActive }) => bottomClass(isActive)}
             >
-              <n.icon className="h-5 w-5" />
-              {n.label}
+              {({ isActive }) => <><BottomIcon icon={n.icon} on={isActive} />{n.label}</>}
             </NavLink>
           ))}
-          <button onClick={() => setMoreOpen(true)} className={cx('flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium', moreActive ? 'text-brand-500' : 'text-ink-faint')}>
-            <Menu className="h-5 w-5" />
+          <button onClick={() => setMoreOpen(true)} className={bottomClass(moreActive)}>
+            <BottomIcon icon={Menu} on={moreActive} />
             More
           </button>
         </div>
       </nav>
 
       <Modal open={moreOpen} onClose={() => setMoreOpen(false)} title="Menu">
-        <div className="space-y-1">
-          {NAV.map((n) =>
-            'external' in n ? (
-              <a key={n.label} href={crmUrl} target="_blank" rel="noopener noreferrer" onClick={() => setMoreOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium text-ink hover:bg-[#efecf1]">
-                <n.icon className="h-5 w-5" />
-                <span className="flex-1">{n.label}</span>
-                <ExternalLink className="h-3.5 w-3.5 opacity-60" />
+        {/* Only what the bottom bar doesn't have, as big targets near the thumb */}
+        <div className="grid grid-cols-3 gap-2">
+          {NAV.filter((n) => !MOBILE_MAIN.some((m) => m.to === n.to)).map((n) => {
+            const tile = 'flex min-h-[88px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[13px] font-medium transition-colors';
+            return 'external' in n ? (
+              <a key={n.label} href={crmUrl} target="_blank" rel="noopener noreferrer" onClick={() => setMoreOpen(false)} className={cx(tile, 'border-[#e6e1e9] active:bg-brand-50')}>
+                <n.icon className="h-6 w-6 text-brand-600" />
+                <span className="inline-flex items-center gap-1">{n.label}<ExternalLink className="h-3 w-3 opacity-60" /></span>
               </a>
             ) : (
-              <NavLink
-                key={n.to}
-                to={n.to}
-                end={'end' in n && n.end}
-                onClick={() => setMoreOpen(false)}
-                className={({ isActive }) => cx('flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium', isActive ? 'bg-brand-500 text-white' : 'text-ink hover:bg-[#efecf1]')}
-              >
-                <n.icon className="h-5 w-5" />
+              <NavLink key={n.to} to={n.to} onClick={() => setMoreOpen(false)} className={({ isActive }) => cx(tile, isActive ? 'border-brand-300 bg-brand-50 text-brand-700' : 'border-[#e6e1e9] active:bg-brand-50')}>
+                <n.icon className="h-6 w-6 text-brand-600" />
                 {n.label}
               </NavLink>
-            ),
-          )}
-          <button onClick={() => { setMoreOpen(false); logout(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium text-red-600 hover:bg-red-50">
-            <LogOut className="h-5 w-5" />
-            Log out ({user?.name})
-          </button>
+            );
+          })}
         </div>
+        <button onClick={() => { setMoreOpen(false); logout(); }} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl px-3 py-3 text-[15px] font-medium text-red-600 hover:bg-red-50">
+          <LogOut className="h-5 w-5" />
+          Log out ({user?.name})
+        </button>
       </Modal>
     </div>
   );
 }
+
+const bottomClass = (on: boolean) => cx('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors active:bg-brand-50', on ? 'text-brand-600' : 'text-ink-soft');
+
+/** Bottom bar icon: a soft pill springs open behind the page you are on. */
+const BottomIcon = ({ icon: Icon, on }: { icon: typeof Menu; on: boolean }) => (
+  <span className="relative isolate flex h-7 w-14 items-center justify-center">
+    <span className={cx('absolute inset-0 -z-10 rounded-full bg-brand-100 transition-all duration-300 ease-spring', on ? 'scale-100 opacity-100' : 'scale-x-50 opacity-0')} />
+    <Icon className="h-5 w-5" />
+  </span>
+);
 
 /** Page body padding. The dashboard uses its own full-width header, so pages wrap themselves in this. */
 export function PageBody({ children }: { children: ReactNode }) {

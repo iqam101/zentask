@@ -167,7 +167,7 @@ function ClientSection({ title, note, clients, contracts, owed, onChanged }: { t
           const services = (contracts ?? []).filter((x) => x.client_id === c.id && x.is_active && x.billing_frequency !== 'one_time' && (x.is_ongoing || !x.expiry_date || x.expiry_date >= todayISO()));
           const due = owed.get(c.id) ?? 0;
           return (
-            <div key={c.id} className={cx('card group relative flex items-center gap-4 p-4 transition-shadow hover:shadow-medium', !active && 'bg-[#faf9fb]')}>
+            <div key={c.id} className={cx('card lift group relative flex items-center gap-3 p-4 sm:gap-4', !active && 'bg-[#faf9fb]')}>
               <ClientLogo url={c.logo_url} name={c.client_name} active={active} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

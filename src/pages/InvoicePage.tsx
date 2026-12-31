@@ -16,7 +16,7 @@ import { InvoiceDocument } from '@/components/InvoiceDocument';
 import { InvoiceItemPicker } from '@/components/InvoiceItemPicker';
 import { EmailDialog, WhatsAppDialog } from '@/components/Messaging';
 import { METHODS, RecordPaymentDialog } from '@/components/RecordPayment';
-import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Textarea, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
+import { ask, Badge, Button, Card, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Textarea, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
 
 interface Loaded {
   invoice: Invoice;
@@ -106,13 +106,13 @@ export default function InvoicePage() {
     }, status === 'void' ? 'Invoice voided' : 'Updated');
 
   const remove = async () => {
-    if (!confirmDelete(`${isQuote ? 'quotation' : 'invoice'} ${inv.invoice_number}`)) return;
+    if (!(await confirmDelete(`${isQuote ? 'quotation' : 'invoice'} ${inv.invoice_number}`))) return;
     const ok = await run(() => api(`/invoices/${inv.id}`, { method: 'DELETE' }), 'Deleted');
     if (ok) nav(inv.client_id ? `/clients/${inv.client_id}?tab=payments` : '/accounts?tab=invoices');
   };
 
   const undoPayment = async (p: InvoicePayment) => {
-    if (!window.confirm(`Remove the ${money(p.amount)} payment from ${fmtDate(p.paid_date)}? Its ledger entry is removed too.`)) return;
+    if (!(await ask(`Remove the ${money(p.amount)} payment from ${fmtDate(p.paid_date)}? Its ledger entry is removed too.`))) return;
     await run(() => api(`/invoice-payments/${p.id}`, { method: 'DELETE' }), 'Payment removed');
     reload();
   };
@@ -151,7 +151,7 @@ export default function InvoicePage() {
     <div>
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-start gap-3">
-        <Link to={inv.client_id ? `/clients/${inv.client_id}?tab=payments` : '/accounts?tab=invoices'} className="mt-1 rounded-lg p-1.5 text-ink-soft hover:bg-brand-50" aria-label="Back">
+        <Link to={inv.client_id ? `/clients/${inv.client_id}?tab=payments` : '/accounts?tab=invoices'} className="hit mt-1 rounded-lg p-1.5 text-ink-soft hover:bg-brand-50" aria-label="Back">
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <div className="min-w-0 flex-1">
@@ -289,7 +289,7 @@ export default function InvoicePage() {
                 {inv.stripe_link_url && !clientLinks.some((l) => l.url === inv.stripe_link_url) && (
                   <Input value={inv.stripe_link_url} onChange={(e) => set({ stripe_link_url: e.target.value })} disabled={locked} />
                 )}
-                <Field label={<span className="flex items-center justify-between">Bank details {!locked && <button type="button" className="text-brand-700 hover:underline" onClick={() => set({ payment_details: bankText(settings.bank) })}>Reset to saved</button>}</span>}>
+                <Field label={<span className="flex items-center justify-between">Bank details {!locked && <button type="button" className="hit text-brand-700 hover:underline" onClick={() => set({ payment_details: bankText(settings.bank) })}>Reset to saved</button>}</span>}>
                   <Textarea rows={5} value={inv.payment_details ?? ''} onChange={(e) => set({ payment_details: e.target.value })} disabled={locked} />
                 </Field>
               </div>
@@ -352,7 +352,7 @@ export default function InvoicePage() {
                 </Button>
               )}
               {!isQuote && !['void', 'carried_forward', 'paid'].includes(inv.status) && inv.amount_paid === 0 && (
-                <Button variant="secondary" size="sm" icon={<Ban className="h-3.5 w-3.5" />} onClick={() => window.confirm('Void this invoice? It will no longer count as owed.') && setStatus('void')}>Void</Button>
+                <Button variant="secondary" size="sm" icon={<Ban className="h-3.5 w-3.5" />} onClick={async () => (await ask('Void this invoice? It will no longer count as owed.')) && setStatus('void')}>Void</Button>
               )}
               {inv.status === 'void' && <Button variant="secondary" size="sm" onClick={() => setStatus('draft')}>Restore</Button>}
               <Button variant="danger" size="sm" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove}>Delete</Button>

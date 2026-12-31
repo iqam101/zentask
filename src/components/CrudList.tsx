@@ -151,7 +151,7 @@ export function CrudList<T extends { id: string }>({
   };
 
   const remove = async (row: T) => {
-    if (!confirmDelete()) return;
+    if (!(await confirmDelete())) return;
     const ok = await run(() => db.remove(table, row.id), 'Deleted');
     if (ok) {
       await load();

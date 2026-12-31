@@ -5,7 +5,7 @@ import { db } from '@/lib/api';
 import { clientLabel, daysUntil, fmtDate } from '@/lib/format';
 import type { Client } from '@/lib/types';
 import { RecordForm } from '@/components/CrudList';
-import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Select, Spinner, Tabs, confirmDelete, cx, useAction } from '@/components/ui';
+import { CheckBox, Badge, Button, Card, Empty, Input, Modal, PageHeader, Select, Spinner, Tabs, confirmDelete, cx, useAction } from '@/components/ui';
 
 interface Task {
   id: string;
@@ -95,10 +95,8 @@ export default function Tasks() {
             const d = t.due_date ? daysUntil(t.due_date) : null;
             return (
               <div key={t.id} className="flex items-start gap-3 px-3 py-3 sm:px-4">
-                <button onClick={() => toggle(t)} className={cx('mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition', t.is_completed ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#cfc4d6] hover:border-brand-500')} aria-label="Toggle done">
-                  {!!t.is_completed && <Check className="h-3.5 w-3.5" />}
-                </button>
-                <button className="min-w-0 flex-1 text-left" onClick={() => setEditing({ ...t })}>
+                <CheckBox className="mt-0.5" checked={!!t.is_completed} onChange={() => toggle(t)} label={`Done: ${t.title}`} />
+                <button className="-my-3 min-w-0 flex-1 py-3 text-left" onClick={() => setEditing({ ...t })}>
                   <div className={cx('text-sm', t.is_completed ? 'text-ink-faint line-through' : 'text-ink')}>{t.title}</div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-faint">
                     {t.client_id && <Link to={`/clients/${t.client_id}?tab=tasks`} onClick={(e) => e.stopPropagation()} className="hover:text-brand-700 hover:underline">{clientName(t.client_id)}</Link>}
@@ -117,7 +115,7 @@ export default function Tasks() {
       )}
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? 'Edit task' : 'New task'}
-        footer={<>{editing?.id && <Button variant="danger" className="mr-auto" onClick={async () => { if (!confirmDelete('this task')) return; await run(() => db.remove('tasks', editing.id)); setEditing(null); load(); }}>Delete</Button>}<Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button loading={busy} onClick={save}>Save</Button></>}>
+        footer={<>{editing?.id && <Button variant="danger" className="mr-auto" onClick={async () => { if (!(await confirmDelete('this task'))) return; await run(() => db.remove('tasks', editing.id)); setEditing(null); load(); }}>Delete</Button>}<Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button loading={busy} onClick={save}>Save</Button></>}>
         {editing && (
           <RecordForm
             value={editing}

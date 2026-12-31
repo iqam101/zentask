@@ -12,7 +12,7 @@ import { NewInvoiceDialog } from '@/components/NewInvoiceDialog';
 import { CrudList } from '@/components/CrudList';
 import { DuesByClient } from '@/components/DuesByClient';
 import { MarkPaidDialog } from './ClientDetail';
-import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Stat, StatusBadge, Tabs, cx, useAction, useToast } from '@/components/ui';
+import { CheckBox, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Stat, StatusBadge, Tabs, cx, useAction, useToast } from '@/components/ui';
 
 type Tab = 'ledger' | 'invoices' | 'receivables' | 'stripe' | 'bills' | 'payroll';
 
@@ -215,9 +215,7 @@ function Receivables() {
                     return (
                       <div key={p.id} className="flex items-center gap-3 px-4 py-2.5">
                         {isOpen ? (
-                          <button onClick={() => setSelected((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2', selected.has(p.id) ? 'border-brand-700 bg-brand-700 text-white' : 'border-[#cfc4d6]')} aria-label="Select">
-                            {selected.has(p.id) && <Check className="h-3.5 w-3.5" />}
-                          </button>
+                          <CheckBox tone="brand" checked={selected.has(p.id)} onChange={() => setSelected((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} label="Select" />
                         ) : <span className="w-5" />}
                         <div className="min-w-0 flex-1 text-sm">
                           <div className="flex flex-wrap items-center gap-2"><span>{fmtMonth(p.payment_month || p.due_date)}</span><StatusBadge status={p.status} />{p.invoice_id && <Link to={`/accounts/invoices/${p.invoice_id}`} className="text-xs text-brand-700 hover:underline">invoice</Link>}</div>

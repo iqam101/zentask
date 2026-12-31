@@ -4,7 +4,7 @@ import { db } from '@/lib/api';
 import { fmtDate, money } from '@/lib/format';
 import { DemoSites } from '@/components/DemoSites';
 import { CrudList } from '@/components/CrudList';
-import { Badge, Button, Card, Empty, Input, PageHeader, Spinner, Tabs, confirmDelete, cx, useAction } from '@/components/ui';
+import { CheckBox, Badge, Button, Card, Empty, Input, PageHeader, Spinner, Tabs, confirmDelete, cx, useAction } from '@/components/ui';
 
 type Tab = 'notes' | 'links' | 'packages' | 'websites' | 'systems' | 'reviews' | 'goals' | 'documents';
 
@@ -188,16 +188,14 @@ function PadCard({ pad, notes, reload }: { pad: Pad; notes: Note[]; reload: () =
     <div className={cx('rounded-xl border p-3', COLORS[pad.color] ?? COLORS.yellow)}>
       <div className="mb-2 flex items-center gap-2">
         <h3 className="flex-1 font-semibold">{pad.title}</h3>
-        <button className="rounded p-1 text-ink-faint hover:text-red-600" onClick={async () => { if (confirmDelete(`notepad "${pad.title}"`)) { await run(() => db.remove('sticky_notepads', pad.id)); reload(); } }} aria-label="Delete notepad"><Trash2 className="h-4 w-4" /></button>
+        <button className="hit rounded p-1 text-ink-faint hover:text-red-600" onClick={async () => { if (await confirmDelete(`notepad "${pad.title}"`)) { await run(() => db.remove('sticky_notepads', pad.id)); reload(); } }} aria-label="Delete notepad"><Trash2 className="h-4 w-4" /></button>
       </div>
       <ul className="space-y-1">
         {notes.map((n) => (
           <li key={n.id} className="group flex items-start gap-2 text-sm">
-            <button onClick={async () => { await run(() => db.update('sticky_notes', n.id, { completed: n.completed ? 0 : 1 })); reload(); }} className={cx('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border', n.completed ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-ink-faint bg-white')} aria-label="Toggle">
-              {!!n.completed && <Check className="h-3 w-3" />}
-            </button>
+            <CheckBox small className="mt-0.5" checked={!!n.completed} onChange={async () => { await run(() => db.update('sticky_notes', n.id, { completed: n.completed ? 0 : 1 })); reload(); }} label={`Done: ${n.content}`} />
             <span className={cx('flex-1 whitespace-pre-wrap', n.completed && 'text-ink-faint line-through')}>{n.content}</span>
-            <button className="opacity-60 hover:opacity-100 md:opacity-0 md:group-hover:opacity-100" onClick={async () => { await run(() => db.remove('sticky_notes', n.id)); reload(); }} aria-label="Delete note"><X className="h-3.5 w-3.5" /></button>
+            <button className="hit opacity-60 hover:opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100" onClick={async () => { await run(() => db.remove('sticky_notes', n.id)); reload(); }} aria-label="Delete note"><X className="h-3.5 w-3.5" /></button>
           </li>
         ))}
       </ul>

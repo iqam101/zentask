@@ -24,7 +24,7 @@ import { ClientLogo, LogoField } from '@/components/ClientLogo';
 import { InvoiceDocument } from '@/components/InvoiceDocument';
 import { ReceiptHistory, ReceivePaymentDialog } from '@/components/ReceivePayment';
 import { NewInvoiceDialog } from '@/components/NewInvoiceDialog';
-import { Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
+import { CheckBox, ask, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, StatusBadge, Tabs, Toggle, confirmDelete, cx, useAction, useToast } from '@/components/ui';
 
 interface Overview {
   client: Client;
@@ -119,7 +119,7 @@ export default function ClientDetail() {
     }
   };
   const deleteClient = async () => {
-    if (!confirmDelete(`${clientLabel(c)} and all their contracts, billing periods, tasks and notes`)) return;
+    if (!(await confirmDelete(`${clientLabel(c)} and all their contracts, billing periods, tasks and notes`))) return;
     const ok = await run(() => db.remove('clients', c.id), 'Client deleted');
     if (ok) nav('/clients');
   };
@@ -128,7 +128,7 @@ export default function ClientDetail() {
     <div>
       {/* Header (V1: name and business on the left, actions on the right) */}
       <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-[#e6e1e9] pb-4">
-        <Link to="/clients" className="rounded-lg p-2 text-ink-soft hover:bg-brand-50" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Link>
+        <Link to="/clients" className="hit rounded-lg p-2 text-ink-soft hover:bg-brand-50" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Link>
         <ClientLogo url={c.logo_url} name={c.client_name} active={c.client_status === 'active'} className="h-12 w-12" />
         <div className="min-w-[200px] flex-1">
           <h1 className="text-2xl font-bold">{c.client_name}</h1>
@@ -338,7 +338,7 @@ function OverviewTab({ data, onChanged }: { data: Overview; onChanged: () => voi
   const next = data.payments.filter((p) => OPEN.includes(p.status) && !p.out_of_term && !dueByNow(p)).sort(byDue);
   const paid = data.payments.filter((p) => p.status === 'paid').sort((a, b) => (b.paid_date ?? '').localeCompare(a.paid_date ?? ''));
   const services = data.contracts.filter((x) => x.is_active);
-  const contact = 'flex items-start gap-2 text-sm hover:text-brand-700';
+  const contact = 'py-2 md:py-0 flex items-start gap-2 text-sm hover:text-brand-700';
   return (
     <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
       <div className="space-y-4 lg:space-y-6">
@@ -465,7 +465,7 @@ function StripeLinksCard({ data, onChanged }: { data: Overview; onChanged: () =>
     }
   };
   const unassign = async (l: StripeLink) => {
-    if (!window.confirm(`Remove ${l.name} from this client?`)) return;
+    if (!(await ask(`Remove ${l.name} from this client?`))) return;
     await run(() => db.remove('client_stripe_links', l.assignment_id!), 'Removed');
     onChanged();
   };
@@ -490,7 +490,7 @@ function StripeLinksCard({ data, onChanged }: { data: Overview; onChanged: () =>
                     <div className="text-sm font-medium">{l.name}</div>
                     <div className="text-xs text-ink-faint">{money(l.amount, l.currency)} / {l.interval}</div>
                   </div>
-                  <button onClick={() => unassign(l)} className="rounded p-1 text-ink-faint hover:bg-red-50 hover:text-red-600" aria-label="Remove"><X className="h-3.5 w-3.5" /></button>
+                  <button onClick={() => unassign(l)} className="hit rounded p-1 text-ink-faint hover:bg-red-50 hover:text-red-600" aria-label="Remove"><X className="h-3.5 w-3.5" /></button>
                 </div>
                 {url ? (
                   <div className="mt-2 flex gap-1.5">
@@ -630,9 +630,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
                 <div key={p.id} className={cx('flex items-start gap-3 px-3 py-3 sm:px-4', selected.has(p.id) && 'bg-brand-50')}>
                   <div className="pt-0.5">
                     {open ? (
-                      <button onClick={() => toggle(p.id)} className={cx('flex h-5 w-5 items-center justify-center rounded-md border-2', selected.has(p.id) ? 'border-brand-700 bg-brand-700 text-white' : 'border-[#cfc4d6] hover:border-brand-500')} aria-label="Select">
-                        {selected.has(p.id) && <Check className="h-3.5 w-3.5" />}
-                      </button>
+                      <CheckBox tone="brand" checked={selected.has(p.id)} onChange={() => toggle(p.id)} label="Select" />
                     ) : (
                       <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Check className="h-3 w-3" /></div>
                     )}
@@ -659,7 +657,7 @@ ${inv} monthly invoice${inv === 1 ? '' : 's'} prepared — see Accounts → Invo
                     onMarkPaid={() => setMarkPaid(p)}
                     onEdit={() => setEditPeriod({ ...p })}
                     onReset={() => run(async () => { await api(`/payments/${p.id}/reset`, { body: {} }); onChanged(); }, 'Reset')}
-                    onDelete={() => confirmDelete('this billing period') && run(async () => { await db.remove('payments', p.id); onChanged(); }, 'Deleted')}
+                    onDelete={async () => (await confirmDelete('this billing period')) && run(async () => { await db.remove('payments', p.id); onChanged(); }, 'Deleted')}
                   />
                 </div>
               );

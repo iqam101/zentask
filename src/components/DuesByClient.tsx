@@ -96,9 +96,9 @@ export function DuesByClient({ rows, onChanged }: { rows: Payment[]; onChanged: 
                             <span className="tabular">{money(owing(p))}</span>
                             {p.invoice_id ? (
                               // Invoiced months are paid on the invoice, so its balance stays right.
-                              <Link to={`/accounts/invoices/${p.invoice_id}`} title="Open the invoice" className="rounded-md p-1.5 text-brand-700 hover:bg-brand-50"><FileText className="h-4 w-4" /></Link>
+                              <Link to={`/accounts/invoices/${p.invoice_id}`} title="Open the invoice" className="hit rounded-md p-1.5 text-brand-700 hover:bg-brand-50"><FileText className="h-4 w-4" /></Link>
                             ) : (
-                              <button onClick={() => setMarkPaid(p)} title="Mark paid" aria-label="Mark paid" className="rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50"><CheckCircle2 className="h-4 w-4" /></button>
+                              <button onClick={() => setMarkPaid(p)} title="Mark paid" aria-label="Mark paid" className="hit rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50"><CheckCircle2 className="h-4 w-4" /></button>
                             )}
                           </div>
                         ))}

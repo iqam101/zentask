@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
-import { Badge, Button, Card, Field, Input, Spinner, useAction } from '@/components/ui';
+import { ask, Badge, Button, Card, Field, Input, Spinner, useAction } from '@/components/ui';
 
 interface Status { connected: boolean; model: string; usage?: number; limit?: number | null; remaining?: number | null; error?: string }
 interface Model { id: string; name: string; input: number; output: number }
@@ -36,7 +36,7 @@ export default function AiSettings() {
         <div className="flex flex-wrap items-end gap-2">
           <Field label={data.connected ? 'Replace the key' : 'API key'} className="min-w-[220px] flex-1"><Input type="password" autoComplete="off" placeholder="sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} /></Field>
           <Button loading={busy} disabled={!key.trim()} onClick={() => run(async () => { await api('/ai/key', { method: 'PUT', body: { key } }); setKey(''); reload(); }, 'OpenRouter is connected')}>Save and test</Button>
-          {data.connected && <Button variant="danger" onClick={() => window.confirm('Remove the saved OpenRouter key?') && run(async () => { await api('/ai/key', { method: 'DELETE' }); reload(); }, 'Key removed')}>Remove</Button>}
+          {data.connected && <Button variant="danger" onClick={async () => (await ask('Remove the saved OpenRouter key?')) && run(async () => { await api('/ai/key', { method: 'DELETE' }); reload(); }, 'Key removed')}>Remove</Button>}
         </div>
       </Card>
       <Card className="p-4 md:p-5">

@@ -10,7 +10,7 @@ import { useSettings } from '@/lib/settings';
 import { useLiveRates, CURRENCY_FLAGS } from '@/lib/rates';
 import { clientLabel, daysUntil, fmtDate, money } from '@/lib/format';
 import type { Payment } from '@/lib/types';
-import { Badge, Card, Empty, Spinner, Stat, cx, useAction } from '@/components/ui';
+import { CheckBox, Badge, Card, Empty, Spinner, Stat, cx, useAction } from '@/components/ui';
 import { DuesByClient, sumOwing } from '@/components/DuesByClient';
 import { DayHeader } from '@/components/DayHeader';
 
@@ -50,22 +50,30 @@ export default function Dashboard() {
 
 function DashboardBody({ data, reload }: { data: DashboardData; reload: () => void }) {
   const { run } = useAction();
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const active = data.clients.filter((c) => c.client_status === 'active').reduce((s, c) => s + c.n, 0);
   const recurring = data.clients.filter((c) => c.client_status === 'active' && c.client_type === 'recurring').reduce((s, c) => s + c.n, 0);
   const inactive = data.clients.filter((c) => c.client_status !== 'active').reduce((s, c) => s + c.n, 0);
 
-  const completeTask = (id: string) =>
-    run(async () => {
+  // The tick shows at once; if saving fails it is taken back
+  const completeTask = async (id: string) => {
+    if (ticked.has(id)) return;
+    const mark = (on: boolean) => setTicked((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n; });
+    mark(true);
+    const ok = await run(async () => {
       await api(`/t/tasks/${id}`, { method: 'PATCH', body: { is_completed: 1, completed_at: new Date().toISOString() } });
-      reload();
+      return true;
     }, 'Task done');
+    if (ok) reload();
+    else mark(false);
+  };
 
   const dueClients = new Set(data.due.map((p) => p.client_id)).size;
 
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Cash balance" value={money(data.ledger.balance)} tone="brand" sub={<Link to="/accounts?tab=ledger" className="hover:underline">Open ledger →</Link>} />
+        <Stat label="Cash balance" value={money(data.ledger.balance)} tone="brand" sub={<Link to="/accounts?tab=ledger" className="hit hover:underline">Open ledger →</Link>} />
         <Stat label="This month in / out" value={<span className="text-emerald-700">{money(data.ledger.income)}</span>} sub={<span className="text-red-600">− {money(data.ledger.expense)}</span>} />
         <Stat label="Unpaid invoices" value={money(data.outstanding.amount)} tone={data.outstanding.amount > 0 ? 'neg' : undefined} sub={`${data.outstanding.n} open`} />
         <Stat label="Client payments due" value={money(sumOwing(data.due))} tone={data.due.length ? 'neg' : undefined} sub={`${dueClients} client${dueClients === 1 ? '' : 's'} · ${data.due.length} payments`} />
@@ -94,7 +102,7 @@ function DashboardBody({ data, reload }: { data: DashboardData; reload: () => vo
             <ul className="mt-2 divide-y divide-[#efecf1]">
               {data.upcoming.map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 py-1.5 text-xs text-ink-soft">
-                  <Link to={`/clients/${p.client_id}?tab=payments`} className="min-w-0 truncate hover:underline">{clientLabel(p)} · {p.contract_type} · due {fmtDate(p.due_date)}</Link>
+                  <Link to={`/clients/${p.client_id}?tab=payments`} className="min-w-0 truncate py-2.5 md:py-0 hover:underline">{clientLabel(p)} · {p.contract_type} · due {fmtDate(p.due_date)}</Link>
                   <span className="shrink-0 tabular">{money(p.amount - (p.amount_paid || 0))}</span>
                 </li>
               ))}
@@ -102,13 +110,13 @@ function DashboardBody({ data, reload }: { data: DashboardData; reload: () => vo
           </details>
         )}
         <div className="mt-2 text-right">
-          <Link to="/accounts?tab=receivables" className="text-xs font-medium text-brand-700 hover:underline">All receivables →</Link>
+          <Link to="/accounts?tab=receivables" className="hit text-xs font-medium text-brand-700 hover:underline">All receivables →</Link>
         </div>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">
-          <WidgetTitle icon={<CheckCircle2 className="h-4 w-4 text-brand-700" />} title="Client Tasks" right={<Link to="/tasks" className="text-xs font-medium text-brand-700 hover:underline">All tasks</Link>} />
+          <WidgetTitle icon={<CheckCircle2 className="h-4 w-4 text-brand-700" />} title="Client Tasks" right={<Link to="/tasks" className="hit text-xs font-medium text-brand-700 hover:underline">All tasks</Link>} />
           {data.tasks.length === 0 ? (
             <p className="py-3 text-sm text-ink-soft">No open tasks due this week.</p>
           ) : (
@@ -117,7 +125,7 @@ function DashboardBody({ data, reload }: { data: DashboardData; reload: () => vo
                 const d = t.due_date ? daysUntil(t.due_date) : null;
                 return (
                   <li key={t.id} className="flex items-center gap-3 rounded-lg bg-[#f5f3f6]/60 p-2">
-                    <button onClick={() => completeTask(t.id)} className="h-5 w-5 shrink-0 rounded-md border-2 border-brand-300 hover:border-brand-600 hover:bg-brand-50" aria-label="Mark done" />
+                    <CheckBox checked={ticked.has(t.id)} onChange={() => completeTask(t.id)} label={`Done: ${t.title}`} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm">{t.title}</div>
                       {t.client_name && <Link to={`/clients/${t.client_id}`} className="text-xs text-ink-faint hover:underline">{t.client_name}</Link>}

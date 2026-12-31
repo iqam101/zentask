@@ -10,7 +10,7 @@ export function MiniCalendar() {
   const lead = new Date(y, m - 1, 1).getDay();
   const days = new Date(y, m, 0).getDate();
   const today = todayISO();
-  const nav = 'rounded p-1 text-ink-soft hover:bg-[#efecf1]';
+  const nav = 'hit rounded p-1 text-ink-soft hover:bg-[#efecf1]';
   return (
     <div className="rounded-xl border border-[#e6e1e9] bg-white p-3 shadow-card">
       <div className="mb-2 flex items-center gap-1.5 text-sm">

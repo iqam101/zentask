@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
-import { Badge, Button, Card, Field, Input, Spinner, cx, useAction } from '@/components/ui';
+import { ask, Badge, Button, Card, Field, Input, Spinner, cx, useAction } from '@/components/ui';
 
 interface Day { date: string; rowsWritten: number; rowsRead: number; requests: number; appRequests: number; neurons: number }
 interface Usage {
@@ -57,7 +57,7 @@ function TokenForm({ onSaved, connected }: { onSaved: () => void; connected?: bo
         <Field label="API token" className="min-w-[220px] flex-1"><Input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></Field>
         <Button loading={busy} disabled={!token.trim()} onClick={save}>Save and test</Button>
         {connected && (
-          <Button variant="danger" onClick={() => window.confirm('Remove the saved Cloudflare token?') && run(async () => { await api('/usage/token', { method: 'DELETE' }); onSaved(); }, 'Token removed')}>Remove</Button>
+          <Button variant="danger" onClick={async () => (await ask('Remove the saved Cloudflare token?')) && run(async () => { await api('/usage/token', { method: 'DELETE' }); onSaved(); }, 'Token removed')}>Remove</Button>
         )}
       </div>
     </div>
