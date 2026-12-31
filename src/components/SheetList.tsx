@@ -29,8 +29,10 @@ export function SheetList({ tab, badges = [], empty }: { tab: string; badges?: s
           const body = rest.filter(([k]) => !badges.includes(k));
           const long = body.some(([, v]) => v.length > 160) || body.length > 3;
           const shown = !long || open === i ? body : body.slice(0, 2);
+          const file = /drive\.google\.com\/file\/d\/([\w-]+)/.exec(r['Media file'] ?? '')?.[1];
           return (
             <Card key={i} className="p-4">
+              {file && <a href={r['Media file']} target="_blank" rel="noreferrer" className="mb-3 block w-fit"><img src={`/api/drive/files/${file}/view`} alt={title?.[1] ?? ''} loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="h-80 max-w-full rounded-lg object-contain" /></a>}
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h3 className="min-w-0 flex-1 font-semibold">{title?.[1]}</h3>
                 <div className="flex flex-wrap gap-1">{badges.filter((b) => r[b]).map((b) => <Badge key={b} tone={TONES[r[b].toLowerCase()] ?? 'brand'}>{r[b]}</Badge>)}</div>

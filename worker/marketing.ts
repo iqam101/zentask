@@ -91,6 +91,7 @@ export async function syncPosts(env: Env) {
   const seen = new Set<string>();
   for (const r of rows) {
     const id = r['ID'];
+    if (/scheduled in meta/i.test(r['Where'] ?? '')) continue; // goes out from Business Suite: approving it here would post it twice
     const at = Date.parse(r['Post at (UTC)']?.replace(' ', 'T').replace(/(T\d\d:\d\d)$/, '$1:00').replace(/Z?$/, 'Z') ?? '');
     const kind = KINDS[(r['Type'] ?? '').toLowerCase()];
     const media = /[\w-]{20,}/.exec(r['Media file'] ?? '')?.[0];
