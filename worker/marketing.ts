@@ -19,7 +19,7 @@ const HOUR = 3600_000;
 /** An approved post that could not go out within this time is marked missed, never posted late as a surprise. */
 const LATE = 6 * HOUR;
 
-interface Config { sheet?: string; page?: string; folder?: string; ga?: string; site?: string }
+interface Config { sheet?: string; page?: string; folder?: string; feedback?: string; ga?: string; site?: string }
 interface Post {
   id: string; kind: string; title: string; caption: string; media: string; platforms: string; post_at: string; status: string;
   approved_by: string | null; approved_at: string | null; fb_id: string | null; ig_container: string | null; ig_id: string | null; error: string | null; updated_at: string;
@@ -81,6 +81,9 @@ marketing.get('/sheet/:tab', async (c) => {
 
 const KINDS: Record<string, string> = { image: 'image', static: 'image', motion: 'motion', video: 'video' };
 
+/** Posts that nobody has said yes to: the sheet may still change them. */
+const OPEN = ['waiting', 'rejected', 'meta'];
+
 /** Copy new and changed posts from the sheet. Posts that are approved or already out are never touched. */
 export async function syncPosts(env: Env) {
   const rows = await sheetRows(env, 'Posts', true);
@@ -91,7 +94,6 @@ export async function syncPosts(env: Env) {
   const seen = new Set<string>();
   for (const r of rows) {
     const id = r['ID'];
-    if (/scheduled in meta/i.test(r['Where'] ?? '')) continue; // goes out from Business Suite: approving it here would post it twice
     const at = Date.parse(r['Post at (UTC)']?.replace(' ', 'T').replace(/(T\d\d:\d\d)$/, '$1:00').replace(/Z?$/, 'Z') ?? '');
     const kind = KINDS[(r['Type'] ?? '').toLowerCase()];
     const media = /[\w-]{20,}/.exec(r['Media file'] ?? '')?.[0];
@@ -101,26 +103,30 @@ export async function syncPosts(env: Env) {
       continue;
     }
     seen.add(id);
-    const p = { kind, title: r['Title'] || id, caption: r['Caption'], media, platforms: (r['Where'] || 'facebook, instagram').toLowerCase().replace(/[^a-z,]/g, ''), post_at: new Date(at).toISOString() };
+    // 'meta' goes out from Business Suite: it only shows in the calendar, and can't be approved here and posted twice.
+    const status = /scheduled in meta/i.test(r['Where'] ?? '') ? 'meta' : 'waiting';
+    const p = { kind, title: r['Title'] || id, caption: r['Caption'], media, platforms: ((status === 'meta' ? '' : r['Where']) || 'facebook, instagram').toLowerCase().replace(/[^a-z,]/g, ''), post_at: new Date(at).toISOString() };
     const old = have.get(id);
-    if (old && (old.status !== 'waiting' || (Object.keys(p) as (keyof typeof p)[]).every((k) => old[k] === p[k]))) continue;
+    const same = !!old && (Object.keys(p) as (keyof typeof p)[]).every((k) => old[k] === p[k]);
+    // A rejected post comes back for approval only when its row was changed.
+    if (old && (!OPEN.includes(old.status) || (same && (old.status === 'rejected' || old.status === status)))) continue;
     writes.push(
       env.DB.prepare(
-        `INSERT INTO content_posts (id, kind, title, caption, media, platforms, post_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO content_posts (id, kind, title, caption, media, platforms, post_at, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, title = excluded.title, caption = excluded.caption, media = excluded.media,
-           platforms = excluded.platforms, post_at = excluded.post_at, updated_at = excluded.updated_at WHERE content_posts.status = 'waiting'`,
-      ).bind(id, p.kind, p.title, p.caption, p.media, p.platforms, p.post_at, now()),
+           platforms = excluded.platforms, post_at = excluded.post_at, status = excluded.status, updated_at = excluded.updated_at WHERE content_posts.status IN ('waiting','rejected','meta')`,
+      ).bind(id, p.kind, p.title, p.caption, p.media, p.platforms, p.post_at, status, now()),
     );
   }
-  for (const p of have.values()) if (p.status === 'waiting' && !seen.has(p.id)) writes.push(env.DB.prepare(`DELETE FROM content_posts WHERE id = ? AND status = 'waiting'`).bind(p.id));
+  for (const p of have.values()) if (OPEN.includes(p.status) && !seen.has(p.id)) writes.push(env.DB.prepare(`DELETE FROM content_posts WHERE id = ? AND status IN ('waiting','rejected','meta')`).bind(p.id));
   if (writes.length) await env.DB.batch(writes);
   return { changed: writes.length, problems };
 }
 
 // ───────────── Posts and approval ─────────────
 marketing.get('/posts', async (c) => {
-  const from = new Date(Date.now() - 14 * 24 * HOUR).toISOString();
-  const { results } = await c.env.DB.prepare('SELECT * FROM content_posts WHERE post_at >= ? ORDER BY post_at LIMIT 60').bind(from).all<Post>();
+  const from = new Date(Date.now() - 45 * 24 * HOUR).toISOString();
+  const { results } = await c.env.DB.prepare('SELECT * FROM content_posts WHERE post_at >= ? ORDER BY post_at LIMIT 150').bind(from).all<Post>();
   return c.json(results.map(({ ig_container: _, ...p }) => p));
 });
 marketing.post('/sync', async (c) => c.json(await syncPosts(c.env)));
@@ -136,6 +142,7 @@ marketing.post('/posts/approve', async (c) => {
     ),
   );
   const approved = res.reduce((n, r) => n + (r.meta.changes ?? 0), 0);
+  if (approved) c.executionCtx.waitUntil(shareFeedback(c.env));
   if (!approved) throw new HttpError(409, 'Nothing was approved. The posts changed or their time has passed. Check them again.');
   return c.json({ approved, skipped: posts.length - approved });
 });
@@ -148,6 +155,65 @@ marketing.post('/posts/:id/retry', async (c) => {
   const r = await c.env.DB.prepare(`UPDATE content_posts SET status = 'approved', post_at = ?, ig_container = NULL, error = NULL, approved_by = ?, approved_at = ? WHERE id = ? AND status IN ('failed','missed')`)
     .bind(now(), c.get('user').name, now(), c.req.param('id')).run();
   if (!r.meta.changes) throw new HttpError(409, 'This post is not waiting for another try');
+  return c.json({ ok: true });
+});
+
+// ───────────── Rejecting, and telling Claude why ─────────────
+interface Feedback { id: number; ref: string; title: string; kind: string; tags: string; reason: string; media: string | null; by_name: string; created_at: string }
+
+/** Write everything that was turned down or approved to one text file in the marketing folder. Claude reads it before making anything new. */
+async function shareFeedback(env: Env) {
+  try {
+    const cfg = await config(env);
+    const parent = /folders\/([\w-]+)/.exec(cfg.folder ?? '')?.[1];
+    if (!parent) return;
+    const [no, yes] = await env.DB.batch<Record<string, string>>([
+      env.DB.prepare('SELECT * FROM content_feedback ORDER BY id DESC LIMIT 200'),
+      env.DB.prepare(`SELECT id, kind, title FROM content_posts WHERE post_at >= ? AND status IN ('approved','posting','posted') ORDER BY post_at DESC LIMIT 60`).bind(new Date(Date.now() - 60 * 24 * HOUR).toISOString()),
+    ]);
+    const text = [
+      'FEEDBACK FROM ZEN TASK (written by the app, newest first)',
+      '',
+      'REJECTED, AND WHY',
+      ...no.results.map((f) => `- ${f.created_at.slice(0, 10)} | ${f.ref} | ${f.kind} | ${f.title}\n  Problem: ${f.tags || 'not chosen'}\n  Reason from ${f.by_name}: ${f.reason.replace(/\s+/g, ' ') || 'none given'}`),
+      '',
+      'APPROVED OR POSTED (do more like these)',
+      ...yes.results.map((p) => `- ${p.id} | ${p.kind} | ${p.title}`),
+    ].join('\n');
+    const send = (id: string) => google(env, `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: text });
+    if (cfg.feedback) {
+      try { await send(cfg.feedback); return; } catch (e) { if (!(e instanceof HttpError) || e.status !== 404) throw e; }
+    }
+    const made = await google(env, 'https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Zen Task feedback.txt', mimeType: 'text/plain', parents: [parent] }) });
+    const { id } = await made.json<{ id: string }>();
+    await send(id);
+    await env.DB.prepare(`UPDATE settings SET value = json_set(value, '$.feedback', ?), updated_at = ? WHERE key = 'marketing'`).bind(id, now()).run();
+  } catch (e) {
+    console.error('feedback file not saved', e); // kept in the database; the next one writes the whole list again
+  }
+}
+
+marketing.get('/feedback', async (c) => c.json((await c.env.DB.prepare('SELECT * FROM content_feedback ORDER BY id DESC LIMIT 100').all<Feedback>()).results));
+
+/** Turn down a post (by ID) or a paid ad (by its title). A post that is already going out can't be rejected. */
+marketing.post('/feedback', async (c) => {
+  const b = await c.req.json<{ post?: string; ad?: string; media?: string; tags?: string[]; reason?: string }>();
+  const tags = (Array.isArray(b.tags) ? b.tags : []).map(String).slice(0, 10).join(', ').slice(0, 300);
+  const reason = String(b.reason ?? '').trim().slice(0, 1000);
+  if (!tags && !reason) throw new HttpError(400, 'Choose or write what is wrong with it');
+  let f = { ref: String(b.ad ?? '').slice(0, 200), title: String(b.ad ?? '').slice(0, 200), kind: 'ad', media: b.media ? String(b.media).slice(0, 100) : null };
+  if (b.post) {
+    const p = await c.env.DB.prepare(`UPDATE content_posts SET status = 'rejected', approved_by = NULL, approved_at = NULL, updated_at = ? WHERE id = ? AND status IN ('waiting','approved','missed') RETURNING id, title, kind, media`).bind(now(), String(b.post)).first<Post>();
+    if (!p) throw new HttpError(409, 'This post is already going out or was changed. Refresh the page.');
+    f = { ref: p.id, title: p.title, kind: p.kind, media: p.media };
+  } else if (!f.ref) throw new HttpError(400, 'Choose a post or an ad');
+  await c.env.DB.prepare('INSERT INTO content_feedback (ref, title, kind, tags, reason, media, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(f.ref, f.title, f.kind, tags, reason, f.media, c.get('user').name).run();
+  c.executionCtx.waitUntil(shareFeedback(c.env));
+  return c.json({ ok: true });
+});
+marketing.post('/posts/:id/unreject', async (c) => {
+  const r = await c.env.DB.prepare(`UPDATE content_posts SET status = 'waiting', updated_at = ? WHERE id = ? AND status = 'rejected'`).bind(now(), c.req.param('id')).run();
+  if (!r.meta.changes) throw new HttpError(409, 'This post is not rejected any more');
   return c.json({ ok: true });
 });
 

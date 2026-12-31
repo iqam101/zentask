@@ -97,7 +97,8 @@ One Cloudflare Worker `zentask` (Hono API in `worker/`, React + Vite + Tailwind 
 ## Ads and SEO
 - `worker/marketing.ts` (`/api/marketing/*`), `src/pages/Ads.tsx`, `src/pages/Seo.tsx`. The Google Sheet "Zenthoz Marketing Planner" is the source: its lists are read
   live through the Drive sign-in (`SheetList`), never copied to D1. Only posts are copied (`content_posts`), hourly or with the button.
-- A row whose "Where" says "Scheduled in Meta" is skipped: it goes out from Business Suite.
+- A row whose "Where" says "Scheduled in Meta" gets status `meta`: it goes out from Business Suite, shows in the calendar and can't be approved here.
+- Rejecting a post or ad saves the reason in `content_feedback` and rewrites `Zen Task feedback.txt` in the marketing Drive folder, which the Claude task reads. A rejected post returns to `waiting` only when its sheet row changes.
 - Approve first, then it posts: a post goes out only with status `approved`, exactly as approved. The 15-minute cron publishes to Facebook and Instagram; over 6 hours late becomes
   `missed`. Anything that stopped half way becomes `failed`, for a person to check. Never add code that creates, starts or pays for ads.
 - Files, designs and the daily Claude task's instructions are in `D:\Zenthoz\Marketing` on Iqam's computer (PLAN.md there has the offer, tone and rules).

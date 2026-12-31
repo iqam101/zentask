@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
@@ -9,7 +9,7 @@ export const isLink = (v: string) => /^https:\/\/\S+$/.test(v);
 const TONES: Record<string, Tone> = { high: 'red', medium: 'amber', low: 'gray', done: 'green', published: 'green', live: 'green', ready: 'blue', 'to do': 'amber', draft: 'gray', 'not started': 'gray' };
 
 /** One list of the planner sheet, read live from Google. The first column is the heading of each card. */
-export function SheetList({ tab, badges = [], empty }: { tab: string; badges?: string[]; empty: string }) {
+export function SheetList({ tab, badges = [], empty, actions }: { tab: string; badges?: string[]; empty: string; actions?: (r: Row, title: string) => ReactNode }) {
   const { data, error, loading, setData } = useApi<Row[]>(`/marketing/sheet/${encodeURIComponent(tab)}`);
   const { busy, run } = useAction();
   const [open, setOpen] = useState<number | null>(null);
@@ -48,6 +48,7 @@ export function SheetList({ tab, badges = [], empty }: { tab: string; badges?: s
                 ))}
               </dl>
               {long && <button className="hit mt-2 text-sm font-medium text-brand-700" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>{open === i ? 'Show less' : 'Show all'}</button>}
+              {actions?.(r, title?.[1] ?? '')}
             </Card>
           );
         })}

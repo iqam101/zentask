@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ExternalLink, FolderOpen, MessageCircle, RefreshCw, Table2 } from 'lucide-react';
+import { CalendarDays, ExternalLink, FolderOpen, List, MessageCircle, RefreshCw, Table2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { SheetList } from '@/components/SheetList';
+import { PostCalendar } from '@/components/PostCalendar';
+import { RejectDialog, type Rejecting } from '@/components/RejectDialog';
 import { ask, Badge, Button, Card, Empty, Field, Input, PageHeader, SectionTitle, Spinner, Tabs, useAction, useToast, type Tone } from '@/components/ui';
 
 export interface MarketingStatus { sheet?: string; page?: string; folder?: string; meta: { page: string; instagram: string | null } | null; stats: boolean }
@@ -11,7 +13,9 @@ interface Post { id: string; kind: string; title: string; caption: string; media
 type Tab = 'posts' | 'ads' | 'replies' | 'research' | 'connect';
 
 const KIND: Record<string, string> = { image: 'Image', motion: 'Motion', video: 'Video' };
-const STATUS: Record<string, [string, Tone]> = { waiting: ['Waiting for you', 'amber'], approved: ['Approved', 'blue'], posting: ['Going out now', 'brand'], posted: ['Posted', 'green'], failed: ['Failed', 'red'], missed: ['Missed', 'red'] };
+const STATUS: Record<string, [string, Tone]> = { waiting: ['Waiting for you', 'amber'], approved: ['Approved', 'blue'], posting: ['Going out now', 'brand'], posted: ['Posted', 'green'], failed: ['Failed', 'red'], missed: ['Missed', 'red'], rejected: ['Rejected', 'gray'], meta: ['Scheduled in Meta', 'green'] };
+interface Feedback { id: number; ref: string; title: string; kind: string; tags: string; reason: string; by_name: string; created_at: string }
+const why = (f: Feedback) => [f.tags, f.reason].filter(Boolean).join('. ');
 const at = (iso: string, timeZone: string) => new Date(iso).toLocaleString('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 const sheetUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
 const LINK = 'inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#e6e1e9] bg-white px-3 text-sm font-medium hover:bg-brand-50';
@@ -32,7 +36,7 @@ export default function Ads() {
       <Tabs<Tab> full className="mb-4" value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={[{ value: 'posts', label: 'Posts' }, { value: 'ads', label: 'Paid ads' }, { value: 'replies', label: 'Replies' }, { value: 'research', label: 'Research' }, { value: 'connect', label: 'Connections' }]} />
       {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
       {tab === 'posts' && <Posts connected={!!s?.meta} known={!!s} />}
-      {tab === 'ads' && <><p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Zen Task can't start paid ads or spend money. You set these up and pay for them in Meta Ads Manager.</p><SheetList tab="Paid ads" badges={['For', 'Status']} empty="No paid ads planned yet" /></>}
+      {tab === 'ads' && <><p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Zen Task can't start paid ads or spend money. You set these up and pay for them in Meta Ads Manager.</p><PaidAds /></>}
       {tab === 'replies' && <SheetList tab="Replies" badges={['When']} empty="No replies yet" />}
       {tab === 'research' && <SheetList tab="Research" badges={['Date']} empty="No research notes yet" />}
       {tab === 'connect' && s && <Connections s={s} reload={reload} />}
@@ -40,8 +44,28 @@ export default function Ads() {
   );
 }
 
+function PaidAds() {
+  const { data, reload } = useApi<Feedback[]>('/marketing/feedback');
+  const [rejecting, setRejecting] = useState<Rejecting | null>(null);
+  return (
+    <>
+      <SheetList tab="Paid ads" badges={['For', 'Status']} empty="No paid ads planned yet" actions={(r, title) => {
+        const media = /\/d\/([\w-]+)/.exec(r['Media file'] ?? '')?.[1];
+        if (!media) return null;
+        const f = data?.find((x) => x.kind === 'ad' && x.ref === title);
+        return f ? <p className="mt-2 rounded-lg bg-gray-100 px-3 py-2 text-sm"><b>You rejected this.</b> {why(f)}</p> : <div className="mt-2"><Button size="sm" variant="secondary" onClick={() => setRejecting({ ad: title, media, title })}>Reject</Button></div>;
+      }} />
+      <RejectDialog item={rejecting} onClose={() => setRejecting(null)} onDone={reload} />
+    </>
+  );
+}
+
 function Posts({ connected, known }: { connected: boolean; known: boolean }) {
   const { data, error, loading, reload } = useApi<Post[]>('/marketing/posts');
+  const { data: notes, reload: reloadNotes } = useApi<Feedback[]>('/marketing/feedback');
+  const [params, setParams] = useSearchParams();
+  const calendar = params.get('view') === 'calendar';
+  const [rejecting, setRejecting] = useState<Rejecting | null>(null);
   const { busy, run } = useAction();
   const toast = useToast();
   if (loading && !data) return <Spinner />;
@@ -49,8 +73,10 @@ function Posts({ connected, known }: { connected: boolean; known: boolean }) {
   const posts = data ?? [];
   const nowIso = new Date().toISOString();
   const waiting = posts.filter((p) => p.status === 'waiting' && p.post_at > nowIso);
-  const next = posts.filter((p) => ['waiting', 'approved', 'posting'].includes(p.status));
-  const done = posts.filter((p) => !next.includes(p)).reverse();
+  const next = posts.filter((p) => ['waiting', 'approved', 'posting'].includes(p.status) || (p.status === 'meta' && p.post_at > nowIso));
+  const turnedDown = posts.filter((p) => p.status === 'rejected');
+  const done = posts.filter((p) => !next.includes(p) && p.status !== 'rejected' && p.post_at > new Date(Date.now() - 14 * 86400000).toISOString()).reverse();
+  const card = (p: Post) => <PostCard key={p.id} p={p} busy={busy} run={run} reload={reload} note={notes?.find((f) => f.ref === p.id)} approve={() => approve([p])} reject={() => setRejecting({ post: p.id, title: p.title })} />;
   const sync = () => run(async () => {
     const r = await api<{ changed: number; problems: string[] }>('/marketing/sync', { body: {} });
     await reload();
@@ -62,16 +88,22 @@ function Posts({ connected, known }: { connected: boolean; known: boolean }) {
       {known && !connected && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Facebook and Instagram aren't connected yet, so nothing goes out by itself. You can download the files and post them, or connect Meta under Connections.</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button disabled={!waiting.length} loading={busy} onClick={async () => (await ask(`Approve ${waiting.length === 1 ? 'this post' : `these ${waiting.length} posts`}? ${connected ? 'They go out on Facebook and Instagram at the times shown, without asking again.' : 'They go out at the times shown only if Meta is connected by then.'}`)) && approve(waiting)}>{waiting.length ? `Approve all ${waiting.length}` : 'Nothing to approve'}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setParams(calendar ? { tab: 'posts' } : { tab: 'posts', view: 'calendar' }, { replace: true })}>{calendar ? <><List className="h-4 w-4" /> List</> : <><CalendarDays className="h-4 w-4" /> Calendar</>}</Button>
         <Button variant="secondary" loading={busy} onClick={sync}><RefreshCw className="h-4 w-4" /> Get latest from sheet</Button>
+        </div>
       </div>
       {!posts.length && <Card><Empty title="No posts yet">New posts come from the planner sheet.</Empty></Card>}
-      {!!next.length && <section><SectionTitle>Coming up</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{next.map((p) => <PostCard key={p.id} p={p} busy={busy} run={run} reload={reload} approve={() => approve([p])} />)}</div></section>}
-      {!!done.length && <section><SectionTitle>Last two weeks</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{done.map((p) => <PostCard key={p.id} p={p} busy={busy} run={run} reload={reload} />)}</div></section>}
+      {calendar && !!posts.length && <PostCalendar posts={posts} card={(id) => { const p = posts.find((x) => x.id === id); return p && card(p); }} />}
+      {!calendar && !!next.length && <section><SectionTitle>Coming up</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{next.map(card)}</div></section>}
+      {!calendar && !!turnedDown.length && <section><SectionTitle>Rejected</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{turnedDown.map(card)}</div></section>}
+      {!calendar && !!done.length && <section><SectionTitle>Last two weeks</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{done.map(card)}</div></section>}
+      <RejectDialog item={rejecting} onClose={() => setRejecting(null)} onDone={() => { reload(); reloadNotes(); }} />
     </div>
   );
 }
 
-function PostCard({ p, busy, run, reload, approve }: { p: Post; busy: boolean; run: ReturnType<typeof useAction>['run']; reload: () => void; approve?: () => void }) {
+function PostCard({ p, busy, run, reload, note, approve, reject }: { p: Post; busy: boolean; run: ReturnType<typeof useAction>['run']; reload: () => void; note?: Feedback; approve: () => void; reject: () => void }) {
   const [all, setAll] = useState(false);
   const [label, tone] = STATUS[p.status] ?? [p.status, 'gray' as Tone];
   const src = `/api/drive/files/${p.media}`;
@@ -87,9 +119,13 @@ function PostCard({ p, busy, run, reload, approve }: { p: Post; busy: boolean; r
         <p className="text-sm text-ink-soft">{at(p.post_at, 'America/New_York')} New York<br />{at(p.post_at, 'Asia/Colombo')} Sri Lanka</p>
         <p className={all ? 'whitespace-pre-line text-sm' : 'line-clamp-3 whitespace-pre-line text-sm'}>{p.caption}</p>
         <button className="hit self-start text-sm font-medium text-brand-700" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : 'Full caption'}</button>
+        {p.status === 'rejected' && note && <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm"><b>Why:</b> {why(note)}</p>}
+        {p.status === 'waiting' && note && <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm"><b>Your last note:</b> {why(note)}</p>}
         {p.error && <p className="text-sm text-red-600">{p.error}</p>}
         <div className="mt-auto flex flex-wrap gap-2 pt-2">
-          {p.status === 'waiting' && approve && <Button size="sm" loading={busy} disabled={Date.parse(p.post_at) < Date.now()} onClick={approve}>Approve</Button>}
+          {p.status === 'waiting' && <Button size="sm" loading={busy} disabled={Date.parse(p.post_at) < Date.now()} onClick={approve}>Approve</Button>}
+          {(p.status === 'waiting' || p.status === 'approved' || p.status === 'missed') && <Button size="sm" variant="secondary" onClick={reject}>Reject</Button>}
+          {p.status === 'rejected' && <Button size="sm" variant="secondary" loading={busy} onClick={() => post('unreject', 'Back to waiting')}>Undo</Button>}
           {p.status === 'approved' && <Button size="sm" variant="secondary" loading={busy} onClick={() => post('unapprove', 'Taken back')}>Take back</Button>}
           {(p.status === 'failed' || p.status === 'missed') && <Button size="sm" loading={busy} onClick={async () => (await ask('Post this now? It goes out within 15 minutes. Check Facebook and Instagram first, so it is not posted twice.')) && post('retry', 'It goes out within 15 minutes')}>Post now</Button>}
           <a className="hit inline-flex items-center px-2 text-sm font-medium text-brand-700" href={`${src}/download`}>Download</a>
