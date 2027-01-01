@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
-import { Badge, Button, Card, Empty, Spinner, useAction, type Tone } from './ui';
+import { Badge, Button, Card, Empty, Modal, Spinner, useAction, type Tone } from './ui';
 
 export type Row = Record<string, string>;
 export const isLink = (v: string) => /^https:\/\/\S+$/.test(v);
@@ -13,6 +13,7 @@ export function SheetList({ tab, badges = [], empty, actions }: { tab: string; b
   const { data, error, loading, setData } = useApi<Row[]>(`/marketing/sheet/${encodeURIComponent(tab)}`);
   const { busy, run } = useAction();
   const [open, setOpen] = useState<number | null>(null);
+  const [viewing, setViewing] = useState<{ file: string; title: string; row: Row } | null>(null);
   const refresh = () => run(async () => setData(await api<Row[]>(`/marketing/sheet/${encodeURIComponent(tab)}?fresh=1`)));
   if (error) return <Card className="p-5 text-sm"><p role="alert" className="mb-3 text-red-600">{error}</p><Button variant="secondary" loading={busy} onClick={refresh}>Try again</Button></Card>;
   if (loading || !data) return <Spinner />;
@@ -32,7 +33,7 @@ export function SheetList({ tab, badges = [], empty, actions }: { tab: string; b
           const file = /drive\.google\.com\/file\/d\/([\w-]+)/.exec(r['Media file'] ?? '')?.[1];
           return (
             <Card key={i} className="p-4">
-              {file && <a href={r['Media file']} target="_blank" rel="noreferrer" className="mb-3 block w-fit"><img src={`/api/drive/files/${file}/view`} alt={title?.[1] ?? ''} loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="h-80 max-w-full rounded-lg object-contain" /></a>}
+              {file && <button type="button" aria-label={`View ${title?.[1] ?? 'picture'}`} onClick={() => setViewing({ file, title: title?.[1] ?? '', row: r })} className="mb-3 block w-fit"><img src={`/api/drive/files/${file}/view`} alt={title?.[1] ?? ''} loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="h-80 max-w-full rounded-lg object-contain" /></button>}
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h3 className="min-w-0 flex-1 font-semibold">{title?.[1]}</h3>
                 <div className="flex flex-wrap gap-1">{badges.filter((b) => r[b]).map((b) => <Badge key={b} tone={TONES[r[b].toLowerCase()] ?? 'brand'}>{r[b]}</Badge>)}</div>
@@ -53,6 +54,9 @@ export function SheetList({ tab, badges = [], empty, actions }: { tab: string; b
           );
         })}
       </div>
+      <Modal open={!!viewing} onClose={() => setViewing(null)} size="xl" title={viewing?.title ?? ''} footer={viewing && actions?.(viewing.row, viewing.title)}>
+        {viewing && <img src={`/api/drive/files/${viewing.file}/view`} alt={viewing.title} className="mx-auto h-[70dvh] w-full rounded-lg object-contain" />}
+      </Modal>
     </div>
   );
 }

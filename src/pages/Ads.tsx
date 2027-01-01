@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, ExternalLink, FolderOpen, List, MessageCircle, RefreshCw, Table2 } from 'lucide-react';
+import { CalendarDays, ExternalLink, FolderOpen, List, Maximize2, MessageCircle, Play, RefreshCw, Table2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { SheetList } from '@/components/SheetList';
 import { PostCalendar } from '@/components/PostCalendar';
+import { PostViewer } from '@/components/PostViewer';
 import { RejectDialog, type Rejecting } from '@/components/RejectDialog';
 import { ask, Badge, Button, Card, Empty, Field, Input, PageHeader, SectionTitle, Spinner, Tabs, useAction, useToast, type Tone } from '@/components/ui';
 
@@ -66,6 +67,7 @@ function Posts({ connected, known }: { connected: boolean; known: boolean }) {
   const [params, setParams] = useSearchParams();
   const calendar = params.get('view') === 'calendar';
   const [rejecting, setRejecting] = useState<Rejecting | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const { busy, run } = useAction();
   const toast = useToast();
   if (loading && !data) return <Spinner />;
@@ -76,13 +78,14 @@ function Posts({ connected, known }: { connected: boolean; known: boolean }) {
   const next = posts.filter((p) => ['waiting', 'approved', 'posting'].includes(p.status) || (p.status === 'meta' && p.post_at > nowIso));
   const turnedDown = posts.filter((p) => p.status === 'rejected');
   const done = posts.filter((p) => !next.includes(p) && p.status !== 'rejected' && p.post_at > new Date(Date.now() - 14 * 86400000).toISOString()).reverse();
-  const card = (p: Post) => <PostCard key={p.id} p={p} busy={busy} run={run} reload={reload} note={notes?.find((f) => f.ref === p.id)} approve={() => approve([p])} reject={() => setRejecting({ post: p.id, title: p.title })} />;
+  const card = (p: Post) => <PostCard key={p.id} p={p} busy={busy} run={run} reload={reload} note={notes?.find((f) => f.ref === p.id)} view={() => setViewing(p.id)} approve={() => approve([p])} reject={() => setRejecting({ post: p.id, title: p.title })} />;
   const sync = () => run(async () => {
     const r = await api<{ changed: number; problems: string[] }>('/marketing/sync', { body: {} });
     await reload();
     toast(r.problems.length ? `Not added: ${r.problems.join('; ')}` : r.changed ? 'Posts updated from the sheet' : 'Already up to date', r.problems.length ? 'err' : 'ok');
   });
   const approve = (list: Post[]) => run(async () => { await api('/marketing/posts/approve', { body: { posts: list.map((p) => ({ id: p.id, seen: p.updated_at })) } }).finally(reload); }, list.length > 1 ? `${list.length} posts approved` : 'Post approved');
+  const byId = (id: string) => posts.find((p) => p.id === id)!;
   return (
     <div className="space-y-5">
       {known && !connected && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Facebook and Instagram aren't connected yet, so nothing goes out by itself. You can download the files and post them, or connect Meta under Connections.</p>}
@@ -98,21 +101,32 @@ function Posts({ connected, known }: { connected: boolean; known: boolean }) {
       {!calendar && !!next.length && <section><SectionTitle>Coming up</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{next.map(card)}</div></section>}
       {!calendar && !!turnedDown.length && <section><SectionTitle>Rejected</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{turnedDown.map(card)}</div></section>}
       {!calendar && !!done.length && <section><SectionTitle>Last two weeks</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{done.map(card)}</div></section>}
+      <PostViewer
+        posts={[...next, ...turnedDown, ...done]} id={viewing} onMove={setViewing} onClose={() => setViewing(null)}
+        info={(id) => { const p = byId(id); const [label, tone] = STATUS[p.status] ?? [p.status, 'gray' as Tone]; return <><div className="flex flex-wrap gap-1"><Badge>{KIND[p.kind] ?? p.kind}</Badge><Badge tone={tone}>{label}</Badge></div><p className="text-sm text-ink-soft">{at(p.post_at, 'America/New_York')} New York<br />{at(p.post_at, 'Asia/Colombo')} Sri Lanka</p></>; }}
+        actions={(id) => { const p = byId(id); return <>
+          {['waiting', 'approved', 'missed'].includes(p.status) && <Button variant="secondary" onClick={() => { setViewing(null); setRejecting({ post: p.id, title: p.title }); }}>Reject</Button>}
+          {p.status === 'waiting' && <Button loading={busy} disabled={Date.parse(p.post_at) < Date.now()} onClick={() => approve([p])}>Approve</Button>}
+        </>; }}
+      />
       <RejectDialog item={rejecting} onClose={() => setRejecting(null)} onDone={() => { reload(); reloadNotes(); }} />
     </div>
   );
 }
 
-function PostCard({ p, busy, run, reload, note, approve, reject }: { p: Post; busy: boolean; run: ReturnType<typeof useAction>['run']; reload: () => void; note?: Feedback; approve: () => void; reject: () => void }) {
+function PostCard({ p, busy, run, reload, note, view, approve, reject }: { p: Post; busy: boolean; run: ReturnType<typeof useAction>['run']; reload: () => void; note?: Feedback; view: () => void; approve: () => void; reject: () => void }) {
   const [all, setAll] = useState(false);
   const [label, tone] = STATUS[p.status] ?? [p.status, 'gray' as Tone];
   const src = `/api/drive/files/${p.media}`;
   const post = (what: string, ok: string) => run(async () => { await api(`/marketing/posts/${encodeURIComponent(p.id)}/${what}`, { body: {} }).finally(reload); }, ok);
   return (
     <Card className="flex flex-col overflow-hidden">
-      <div className="flex h-72 items-center justify-center bg-[#17112b]">
-        {p.kind === 'image' ? <img src={`${src}/view`} alt={p.title} loading="lazy" className="h-full w-full object-contain" /> : <video src={`${src}/view`} poster={`${src}/thumb`} controls playsInline preload="none" className="h-full w-full object-contain" />}
-      </div>
+      <button type="button" onClick={view} aria-label={`${p.kind === 'image' ? 'View' : 'Play'} ${p.title}`} className="group relative flex h-72 w-full items-center justify-center bg-[#17112b]">
+        {p.kind === 'image' ? <img src={`${src}/view`} alt="" loading="lazy" className="h-full w-full object-contain" /> : <img src={`${src}/thumb`} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="h-full w-full object-contain" />}
+        {p.kind === 'image'
+          ? <span className="absolute bottom-2 right-2 rounded-full bg-black/60 p-2.5 text-white transition-transform group-hover:scale-110"><Maximize2 className="h-4 w-4" /></span>
+          : <span className="absolute rounded-full bg-black/60 p-4 text-white transition-transform group-hover:scale-110"><Play className="h-7 w-7 fill-current" /></span>}
+      </button>
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex flex-wrap items-center gap-1"><Badge>{KIND[p.kind] ?? p.kind}</Badge><Badge tone={tone}>{label}</Badge></div>
         <h3 className="font-semibold">{p.title}</h3>
