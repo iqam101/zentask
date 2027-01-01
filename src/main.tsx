@@ -4,7 +4,10 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './lib/auth';
 import { ToastProvider } from './components/ui';
+import { keepFresh } from './lib/update';
 import './index.css';
+
+keepFresh();
 
 // After a release, a page left open can ask for a file that no longer exists: load the new version, at most once a minute.
 window.addEventListener('vite:preloadError', (e) => {

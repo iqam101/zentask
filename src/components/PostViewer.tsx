@@ -39,7 +39,7 @@ function Media({ p }: { p: Viewable }) {
   const src = `/api/drive/files/${p.media}`;
   const size = 'h-full w-full object-contain';
   return (
-    <div className="relative h-[62dvh] overflow-hidden rounded-xl bg-[#17112b] md:h-[70dvh]">
+    <div className="relative h-[62vh] overflow-hidden rounded-xl bg-[#17112b] md:h-[70vh]">
       {state === 'failed' ? (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-white">
           <p role="alert">This file didn't load. Check your connection and try again.</p>
