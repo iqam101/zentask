@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, ExternalLink, FolderOpen, List, Maximize2, MessageCircle, Play, RefreshCw, Table2 } from 'lucide-react';
+import { CalendarDays, ExternalLink, FolderOpen, List, Maximize2, MessageCircle, Play, RefreshCw, Table2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { SheetList } from '@/components/SheetList';
 import { PostCalendar } from '@/components/PostCalendar';
 import { PostViewer } from '@/components/PostViewer';
 import { RejectDialog, type Rejecting } from '@/components/RejectDialog';
-import { ask, Badge, Button, Card, Empty, Field, Input, PageHeader, SectionTitle, Spinner, Tabs, useAction, useToast, type Tone } from '@/components/ui';
+import { ask, Badge, Button, Card, cx, Empty, Field, Input, PageHeader, SectionTitle, Spinner, Tabs, useAction, useToast, type Tone } from '@/components/ui';
 
 export interface MarketingStatus { sheet?: string; page?: string; folder?: string; meta: { page: string; instagram: string | null } | null; stats: boolean }
 interface Post { id: string; kind: string; title: string; caption: string; media: string; platforms: string; post_at: string; status: string; approved_by: string | null; error: string | null; updated_at: string }
@@ -61,11 +61,16 @@ function PaidAds() {
   );
 }
 
+type Show = 'yes' | 'no' | null;
+const isApproved = (p: Post) => p.status !== 'waiting' && p.status !== 'rejected';
+
 function Posts({ connected, known }: { connected: boolean; known: boolean }) {
   const { data, error, loading, reload } = useApi<Post[]>('/marketing/posts');
   const { data: notes, reload: reloadNotes } = useApi<Feedback[]>('/marketing/feedback');
   const [params, setParams] = useSearchParams();
   const calendar = params.get('view') === 'calendar';
+  const show = (['yes', 'no'].includes(params.get('approved') ?? '') ? params.get('approved') : null) as Show;
+  const go = (cal: boolean, only: Show) => setParams({ tab: 'posts', ...(cal && { view: 'calendar' }), ...(only && { approved: only }) }, { replace: true });
   const [rejecting, setRejecting] = useState<Rejecting | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const { busy, run } = useAction();
@@ -78,6 +83,9 @@ function Posts({ connected, known }: { connected: boolean; known: boolean }) {
   const next = posts.filter((p) => ['waiting', 'approved', 'posting'].includes(p.status) || (p.status === 'meta' && p.post_at > nowIso));
   const turnedDown = posts.filter((p) => p.status === 'rejected');
   const done = posts.filter((p) => !next.includes(p) && p.status !== 'rejected' && p.post_at > new Date(Date.now() - 14 * 86400000).toISOString()).reverse();
+  const listed = [...next, ...turnedDown, ...done];
+  const fits = (p: Post) => !show || isApproved(p) === (show === 'yes');
+  const sections = ([['Coming up', next], ['Rejected', turnedDown], ['Last two weeks', done]] as [string, Post[]][]).map(([title, list]) => [title, list.filter(fits)] as const).filter(([, list]) => list.length);
   const card = (p: Post) => <PostCard key={p.id} p={p} busy={busy} run={run} reload={reload} note={notes?.find((f) => f.ref === p.id)} view={() => setViewing(p.id)} approve={() => approve([p])} reject={() => setRejecting({ post: p.id, title: p.title })} />;
   const sync = () => run(async () => {
     const r = await api<{ changed: number; problems: string[] }>('/marketing/sync', { body: {} });
@@ -90,19 +98,27 @@ function Posts({ connected, known }: { connected: boolean; known: boolean }) {
     <div className="space-y-5">
       {known && !connected && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Facebook and Instagram aren't connected yet, so nothing goes out by itself. You can download the files and post them, or connect Meta under Connections.</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
         <Button disabled={!waiting.length} loading={busy} onClick={async () => (await ask(`Approve ${waiting.length === 1 ? 'this post' : `these ${waiting.length} posts`}? ${connected ? 'They go out on Facebook and Instagram at the times shown, without asking again.' : 'They go out at the times shown only if Meta is connected by then.'}`)) && approve(waiting)}>{waiting.length ? `Approve all ${waiting.length}` : 'Nothing to approve'}</Button>
+          <div role="group" aria-label="Filter posts" className="flex flex-wrap gap-2">
+            {([['yes', 'Approved'], ['no', 'Not approved']] as const).map(([v, label]) => (
+              <button key={v} type="button" aria-pressed={show === v} onClick={() => go(calendar, show === v ? null : v)} className={cx('inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors', show === v ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-[#e6e1e9] bg-white hover:bg-brand-50')}>
+                {label} <span className={cx('rounded-full px-1.5 text-xs', show === v ? 'bg-brand-600 text-white' : 'bg-gray-100 text-ink-soft')}>{listed.filter((p) => isApproved(p) === (v === 'yes')).length}</span>{show === v && <X className="h-4 w-4" />}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setParams(calendar ? { tab: 'posts' } : { tab: 'posts', view: 'calendar' }, { replace: true })}>{calendar ? <><List className="h-4 w-4" /> List</> : <><CalendarDays className="h-4 w-4" /> Calendar</>}</Button>
+          <Button variant="secondary" onClick={() => go(!calendar, show)}>{calendar ? <><List className="h-4 w-4" /> List</> : <><CalendarDays className="h-4 w-4" /> Calendar</>}</Button>
         <Button variant="secondary" loading={busy} onClick={sync}><RefreshCw className="h-4 w-4" /> Get latest from sheet</Button>
         </div>
       </div>
       {!posts.length && <Card><Empty title="No posts yet">New posts come from the planner sheet.</Empty></Card>}
-      {calendar && !!posts.length && <PostCalendar posts={posts} card={(id) => { const p = posts.find((x) => x.id === id); return p && card(p); }} />}
-      {!calendar && !!next.length && <section><SectionTitle>Coming up</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{next.map(card)}</div></section>}
-      {!calendar && !!turnedDown.length && <section><SectionTitle>Rejected</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{turnedDown.map(card)}</div></section>}
-      {!calendar && !!done.length && <section><SectionTitle>Last two weeks</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{done.map(card)}</div></section>}
+      {calendar && !!posts.length && <PostCalendar posts={posts.filter(fits)} card={(id) => { const p = posts.find((x) => x.id === id); return p && card(p); }} />}
+      {!calendar && !!listed.length && !sections.length && <Card><Empty title={show === 'yes' ? 'No approved posts' : 'No posts left to approve'}><Button variant="secondary" onClick={() => go(false, null)}>Show all posts</Button></Empty></Card>}
+      {!calendar && sections.map(([title, list]) => <section key={title}><SectionTitle>{title}</SectionTitle><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map(card)}</div></section>)}
       <PostViewer
-        posts={[...next, ...turnedDown, ...done]} id={viewing} onMove={setViewing} onClose={() => setViewing(null)}
+        posts={listed.filter((p) => fits(p) || p.id === viewing)} id={viewing} onMove={setViewing} onClose={() => setViewing(null)}
         info={(id) => { const p = byId(id); const [label, tone] = STATUS[p.status] ?? [p.status, 'gray' as Tone]; return <><div className="flex flex-wrap gap-1"><Badge>{KIND[p.kind] ?? p.kind}</Badge><Badge tone={tone}>{label}</Badge></div><p className="text-sm text-ink-soft">{at(p.post_at, 'America/New_York')} New York<br />{at(p.post_at, 'Asia/Colombo')} Sri Lanka</p></>; }}
         actions={(id) => { const p = byId(id); return <>
           {['waiting', 'approved', 'missed'].includes(p.status) && <Button variant="secondary" onClick={() => { setViewing(null); setRejecting({ post: p.id, title: p.title }); }}>Reject</Button>}
