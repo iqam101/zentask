@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { EASE, animate } from '@/lib/motion';
+import { AlertList, BellButton, useAlerts } from './Bell';
 import { DayHeader } from './DayHeader';
 import { MiniCalendar } from './MiniCalendar';
 import { Modal, cx } from './ui';
@@ -40,6 +41,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { user, logout, crmUrl } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('zt_sidebar_collapsed') === '1');
+  const alerts = useAlerts();
   const loc = useLocation();
   const moreActive = !MOBILE_MAIN.some((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)));
 
@@ -121,10 +123,11 @@ export function Layout({ children }: { children: ReactNode }) {
           <Menu className="h-5 w-5" />
         </button>
         <h1 className="text-lg font-bold text-gradient">Zen Task</h1>
+        <BellButton alerts={alerts} className="-my-2 -mr-2 ml-auto" />
       </header>
 
       <main className="min-w-0 flex-1 pb-24 md:pb-8">
-        <div className="hidden md:block"><DayHeader /></div>
+        <div className="hidden md:block"><DayHeader bell={<BellButton alerts={alerts} />} /></div>
         <div ref={page}>{children}</div>
       </main>
 
@@ -147,6 +150,8 @@ export function Layout({ children }: { children: ReactNode }) {
           </button>
         </div>
       </nav>
+
+      <AlertList alerts={alerts} />
 
       <Modal open={moreOpen} onClose={() => setMoreOpen(false)} title="Menu">
         {/* Only what the bottom bar doesn't have, as big targets near the thumb */}

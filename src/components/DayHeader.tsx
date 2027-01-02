@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Flame } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
@@ -21,7 +21,7 @@ const QUOTES = [
 ];
 
 // ───────────── Header: greeting, live clock, daily quote (as in V1) ─────────────
-export function DayHeader() {
+export function DayHeader({ bell }: { bell?: ReactNode }) {
   const { user } = useAuth();
   const [now, setNow] = useState(new Date());
   useEffect(() => {
@@ -44,11 +44,14 @@ export function DayHeader() {
             {now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
           </p>
         </div>
-        <div className="shrink-0 text-right">
+        <div className="flex shrink-0 items-center gap-3">
+        {bell}
+        <div className="text-right">
           <p className="text-xl font-bold tabular sm:text-3xl">
             {pad(now.getHours())}:{pad(now.getMinutes())}
           </p>
           <p className="hidden text-xs text-ink-soft sm:block">{pad(now.getSeconds())} seconds</p>
+        </div>
         </div>
       </div>
       <div className="flex items-center gap-3 rounded-lg border border-brand-700/20 bg-gradient-to-r from-brand-700/10 via-brand-700/5 to-transparent px-3 py-2 sm:px-4 sm:py-3">
